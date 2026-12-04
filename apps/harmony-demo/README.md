@@ -120,6 +120,17 @@ The signed `.hap` ends up at `harmony/entry/build/default/outputs/default/entry-
 > `NITRO_HARMONY_BUNDLE_NAME=<your bundle name>` (the script temporarily patches the file and
 > restores it afterwards).
 
+> **Interrupted builds**: a build that is killed hard (`SIGKILL`, power loss) never runs its
+> `EXIT` trap. `build-hap.sh` can leave `AppScope/app.json5.bak` behind - the next run restores it
+> before reading the bundle name. `build-har.sh` can leave its temporary
+> `HybridGreeting.{hpp,cpp}` / `CMakeLists.txt` copies in `harmony/nitroharmony/src/main/cpp/`
+> and hvigor's staged `libs/` in `harmony/nitroharmony/`; the next run removes only untracked
+> leftovers before assembling the module, and refuses to build if a tracked file went missing.
+> All of these paths are git-ignored, so `git status` stays clean. To clean up by hand, remove
+> `apps/harmony-demo/harmony/nitroharmony/libs` and delete the files listed by
+> `git ls-files --others --exclude-standard -- apps/harmony-demo/harmony/nitroharmony/src`.
+
+
 ### 5. Run it on a device
 
 Unlock the device first: HarmonyOS NEXT refuses to start an ability while the screen is

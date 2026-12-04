@@ -47,6 +47,34 @@ fi
 
 echo "📦 Assembling the .har module in $HAR_MODULE_DIR..."
 
+# Remove a temporary path that only exists while the `.har` is being built, but never
+# delete anything that is tracked by git. A hard-killed build (SIGKILL, power loss)
+# never runs the EXIT trap below, so leftovers of a previous run are cleaned up here;
+# the same helpers are used by the trap, and the assembly is followed by a check that
+# every tracked file still exists (this repository once lost tracked files to `rm -rf`).
+remove_untracked_file() {
+  local ABSOLUTE="$1"
+  [[ -e "$ABSOLUTE" ]] || return 0
+  local RELATIVE="${ABSOLUTE#"$DEMO_DIR"/}"
+  if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+      && git -C "$DEMO_DIR" ls-files --error-unmatch -- "$RELATIVE" >/dev/null 2>&1; then
+    echo "❌ Refusing to delete the tracked file $RELATIVE" >&2
+    return 1
+  fi
+  rm -f "$ABSOLUTE"
+}
+
+remove_untracked_dir() {
+  local ABSOLUTE="$1"
+  [[ -d "$ABSOLUTE" ]] || return 0
+  if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+      && [[ -n "$(git -C "$DEMO_DIR" ls-files -- "$ABSOLUTE")" ]]; then
+    echo "❌ Refusing to delete $ABSOLUTE - it contains tracked files" >&2
+    return 1
+  fi
+  rm -rf "$ABSOLUTE"
+}
+
 # `src/` is committed: it holds the ArkTS wrapper class, the C++ specs/glue and the
 # type declarations that nitrogen generated. Do not `rm -rf` it - a clean checkout
 # would lose tracked files. Instead, delete only the files a previous run left
@@ -59,6 +87,13 @@ if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   done < <(git -C "$DEMO_DIR" ls-files --others --exclude-standard -z \
     -- "$HAR_MODULE_DIR/src")
   find "$HAR_MODULE_DIR/src" -type d -empty -delete 2>/dev/null || true
+
+  # These files are git-ignored (see .gitignore), so the loop above does not see
+  # them - remove them explicitly after the tracked-file check.
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.hpp" || exit 1
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.cpp" || exit 1
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt" || exit 1
+  remove_untracked_dir "$HAR_MODULE_DIR/libs" || exit 1
 fi
 mkdir -p "$HAR_MODULE_DIR/src/main/ets" "$HAR_MODULE_DIR/src/main/cpp" "$HAR_MODULE_DIR/hvigor"
 
@@ -113,10 +148,10 @@ EOF
 # that hvigor stages in `libs/`) when the script exits, keeping the working tree
 # clean. hvigor packs the `.so` into the `.har` before this runs.
 cleanup_har_module_sources() {
-  rm -f "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.hpp" \
-        "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.cpp" \
-        "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt"
-  rm -rf "$HAR_MODULE_DIR/libs"
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.hpp" || true
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.cpp" || true
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt" || true
+  remove_untracked_dir "$HAR_MODULE_DIR/libs" || true
 }
 trap cleanup_har_module_sources EXIT
 
@@ -239,7 +274,7 @@ if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       echo "❌ A tracked file is missing after assembling the module: $TRACKED_FILE" >&2
       MISSING_TRACKED_FILES=1
     fi
-  done < <(git -C "$DEMO_DIR" ls-files -- "$HAR_MODULE_DIR/src")
+  done < <(git -C "$DEMO_DIR" ls-files -- "$HAR_MODULE_DIR")
   if [[ "$MISSING_TRACKED_FILES" -ne 0 ]]; then
     echo "❌ Refusing to build - the assembly step deleted files that are tracked by git." >&2
     exit 1
