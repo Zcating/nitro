@@ -90,5 +90,14 @@ tsconfig.tsbuildinfo
 # React Native Harness
 apps/*/.harness/
 
+# HarmonyOS (OpenHarmony)
+#
+# hvigor build cache, build logs and build reports
+.hvigor/
+# dependencies installed by `ohpm` (contains the generated libnitroharmony.so)
+oh_modules/
+# device screenshots that `apps/harmony-demo/scripts/run-on-device.sh` writes
+apps/harmony-demo/harmony/nitro_harmony_demo.jpeg
+
 # Claude Code local settings
 .claude/settings.local.json

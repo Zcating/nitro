@@ -1,0 +1,187 @@
+# Nitro HarmonyOS Demo
+
+A minimal [OpenHarmony](https://www.openharmony.cn/) (HarmonyOS NEXT) app that shows off the
+`harmony` platform target of [nitrogen](../../packages/nitrogen).
+
+The demo covers the two things the `harmony` target has to support:
+
+- a regular function that takes an argument and returns a value (`Greeting.greet(name)`)
+- an event that is pushed from native code to ArkTS (`Greeting.onGreeting(listener)`)
+
+The HybridObject is implemented in **C++** and exposed to **ArkTS** through **Node-API**
+(`libnitroharmony.so`) - the same way `actions-bluetooth-utils` consumes Nitro on OpenHarmony.
+
+## Layout
+
+| Path                                     | What it is                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| `src/specs/Greeting.nitro.ts`            | The Nitro spec (the only source of truth)                           |
+| `nitro.json`                             | Nitrogen config - declares the `harmony` platform + autolinking     |
+| `nitrogen/generated/harmony/`            | The code nitrogen generated for the `harmony` platform              |
+| `harmony/`                               | The DevEco Studio project (an `entry` app module + a `nitroharmony` har module) |
+| `harmony/entry/src/main/cpp/`            | The C++ implementation of the `Greeting` HybridObject                |
+| `scripts/`                               | Helper scripts (see below)                                          |
+
+## Reproducible build
+
+Everything below runs from the root of this repository.
+
+### 0. Prerequisites
+
+- [DevEco Studio](https://developer.huawei.com/consumer/cn/deveco-studio/) (provides `hvigorw`, `ohpm`
+  and the OpenHarmony SDK)
+- A Node.js on the `PATH` (the `hvigorw`/`ohpm` wrappers need one - DevEco ships its own)
+- `bun` (this repo uses `bun` as its package manager)
+
+The scripts pick up DevEco Studio from `DEVECO_DIR` (default:
+`/Volumes/codebase/applications/DevEco-Studio.app`) and the SDK from `DEVECO_SDK_HOME`
+(default: `$DEVECO_DIR/Contents/sdk/default`). Override both if your installation lives elsewhere.
+
+### 1. Build nitrogen
+
+```sh
+bun nitrogen build
+```
+
+### 2. Generate the `harmony` artifacts
+
+```sh
+cd apps/harmony-demo
+bun run generate
+```
+
+This runs:
+
+```sh
+nitrogen ./src --out ./nitrogen/generated --config ./nitro.json
+```
+
+and writes to `nitrogen/generated/harmony/`:
+
+| File                                    | What it is                                                        |
+| --------------------------------------- | ----------------------------------------------------------------- |
+| `c++/HybridGreetingSpec.hpp`           | The C++ base class (the JSI-free equivalent of `HybridXSpec.hpp`)  |
+| `c++/HybridGreetingSpecNAPI.{hpp,cpp}` | The Node-API glue that exposes the HybridObject to ArkTS           |
+| `c++/NitroHarmony.hpp`                  | The Node-API runtime helpers (type conversion, thread-safe functions) |
+| `c++/NitroHarmonyModule.cpp`            | The Node-API module registration (`createHybridGreeting`, ...)     |
+| `ets/HybridGreeting.ets`                | The ArkTS class that wraps the native HybridObject                 |
+| `ets/types/libnitroharmony/index.d.ts`  | The type declarations of the `libnitroharmony.so` native module   |
+| `nitroharmony+autolinking.cmake`        | The CMake file that adds all of the above to your native library  |
+
+### 3. Sync the generated code into the DevEco project
+
+```sh
+cd apps/harmony-demo
+./scripts/sync-generated.sh
+```
+
+The HarmonyOS app cannot import files from outside of its module, so the generated `.ets` files are
+copied into `harmony/entry/src/main/ets/nitro/` and the type declarations into
+`harmony/entry/src/main/cpp/types/libnitroharmony/`.
+
+### 4. Build the `.hap`
+
+```sh
+cd apps/harmony-demo
+./scripts/build-hap.sh
+```
+
+This runs `ohpm install` (for the `libnitroharmony.so` type declarations) and then:
+
+```sh
+DEVECO_SDK_HOME=$DEVECO_DIR/Contents/sdk/default \
+  node $DEVECO_DIR/Contents/tools/hvigor/bin/hvigorw.js \
+  assembleHap --no-daemon --mode module \
+  -p product=default -p module=entry@default -p buildMode=release
+```
+
+The signed `.hap` ends up at `harmony/entry/build/default/outputs/default/entry-default-signed.hap`.
+
+> **Signing**: the `build-profile.json5` points at the debug signing material in `~/.ohos/config/`
+> (DevEco's default debug keystore) - you'll have to point it at your own material. A HarmonyOS
+> signing profile is bound to exactly one bundle name, so if your profile isn't bound to the bundle
+> name in `harmony/AppScope/app.json5` you have to build with
+> `NITRO_HARMONY_BUNDLE_NAME=<your bundle name>` (the script temporarily patches the file and
+> restores it afterwards).
+
+### 5. Run it on a device
+
+```sh
+cd apps/harmony-demo
+./scripts/run-on-device.sh
+```
+
+If you built the app with a different bundle name (see step 4), pass it here as well:
+
+```sh
+NITRO_HARMONY_BUNDLE_NAME=<your bundle name> ./scripts/run-on-device.sh
+```
+
+The script installs the `.hap`, starts `EntryAbility`, prints the Nitro log lines and takes a
+screenshot. The log lines to look for are:
+
+```
+NITRO_HARMONY_CALL_MARKER greet("Nitro") called          <- C++ side
+NITRO_HARMONY_CALL_MARKER greet() returned: Hello, Nitro!  <- ArkTS side (return value)
+NITRO_HARMONY_EVENT_MARKER pushing greeting event        <- C++ side (background thread)
+NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!  <- ArkTS side (event callback)
+```
+
+## Using the `harmony` platform in your own module
+
+1. Declare the platform on your HybridObject:
+
+   ```ts
+   export interface Greeting extends HybridObject<{ harmony: 'c++' }> {
+     greet(name: string): string
+   }
+   ```
+
+2. Add a `harmony` section to your `nitro.json` and autolink the HybridObject:
+
+   ```json
+   {
+     "harmony": {
+       "harmonyModuleName": "nitroharmony"
+     },
+     "autolinking": {
+       "Greeting": {
+         "harmony": {
+           "language": "c++",
+           "implementationClassName": "HybridGreeting"
+         }
+       }
+     }
+   }
+   ```
+
+   `harmonyModuleName` becomes the name of the CMake target **and** of the `.so` file that ArkTS
+   imports (`nitroharmony` results in `libnitroharmony.so`).
+
+3. Implement the HybridObject in C++ by inheriting from the generated `HybridXSpec` class and add the
+   generated `+autolinking.cmake` to your `CMakeLists.txt`:
+
+   ```cmake
+   include("${NITROGEN_DIR}/harmony/nitroharmony+autolinking.cmake")
+   ```
+
+4. Package the generated ArkTS classes into a `.har` if you want to consume them from other apps via
+   `ohpm`:
+
+   ```sh
+   cd apps/harmony-demo
+   ./scripts/build-har.sh
+   ```
+
+## Known limitations
+
+The `harmony` target is a **minimal viable spike** - it deliberately supports a subset of Nitro:
+
+- HybridObjects must be implemented in C++ (`language: 'c++'`) - there is no Swift/Kotlin equivalent
+  on OpenHarmony yet.
+- Hybrid **Views** are not supported yet (`nitrogen` throws a helpful error).
+- External Nitro modules (a HybridObject that lives in a different Nitro module) are not supported yet.
+- Only `string`, `number`, `boolean` and arrays of those are supported as parameter/return types.
+- Events have to take exactly one payload and return `void`.
+- The demo pushes the `greeting` event from a detached background thread that captures `this` - a real
+  implementation has to make sure that the HybridObject outlives the event.

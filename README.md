@@ -59,6 +59,7 @@ cd ios && pod install
 - [**nitrogen**/README.md](./packages/nitrogen/README.md)
 - [**react-native-nitro-modules**/README.md](./packages/react-native-nitro-modules/README.md)
 - [**react-native-nitro-test** example module](./packages/react-native-nitro-test/README.md)
+- [**HarmonyOS (OpenHarmony) demo app**](./apps/harmony-demo/README.md)
 - [`TestObject.nitro.ts` example playground](./packages/react-native-nitro-test/src/specs/TestObject.nitro.ts)
 
 ## Supported Platforms
@@ -79,6 +80,24 @@ Thanks to Swift 5.9, Swift Nitro Modules [bridge directly to C++](https://www.sw
 
 Android native modules and view components can be written either in pure C++, or pure Kotlin/Java.
 Thanks to fbjni, even complex types can be effortlessly bridged to Kotlin/Java with minimal overhead! 🔥
+
+### HarmonyOS (OpenHarmony)
+
+HarmonyOS native modules can be written in pure C++ and are exposed to ArkTS through Node-API
+(`libnitroharmony.so`) - nitrogen generates the C++ spec, the Node-API glue, the ArkTS wrapper
+class and the CMake build files for you.
+
+This is currently a minimal viable spike - see the
+[**HarmonyOS demo app**](./apps/harmony-demo/README.md) for the full list of supported features and
+for the exact commands to generate, build and run it:
+
+```sh
+cd apps/harmony-demo
+bun run generate   # nitrogen ./src --out ./nitrogen/generated --config ./nitro.json
+./scripts/sync-generated.sh
+./scripts/build-hap.sh
+./scripts/run-on-device.sh
+```
 
 ## Margelo
 
