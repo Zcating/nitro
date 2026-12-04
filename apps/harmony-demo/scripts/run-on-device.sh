@@ -25,12 +25,18 @@ if [[ -z "$BUNDLE_NAME" ]]; then
   exit 1
 fi
 
-HDC="${HDC_BIN:-/Users/linweichen/harmony-ohos-sdk/toolchains/hdc}"
-if ! command -v "$HDC" >/dev/null 2>&1 && [[ ! -x "$HDC" ]]; then
+# `hdc` is not on the PATH by default: point HDC_BIN at the one from your OpenHarmony
+# SDK or DevEco Studio. Without it, fall back to whatever is on the PATH.
+HDC="${HDC_BIN:-}"
+if [[ -n "$HDC" && ! -x "$HDC" ]]; then
+  echo "❌ HDC_BIN=$HDC is not an executable file!"
+  exit 1
+fi
+if [[ -z "$HDC" ]]; then
   HDC="$(command -v hdc || true)"
 fi
 if [[ -z "$HDC" ]]; then
-  echo "❌ Could not find hdc - set HDC_BIN!"
+  echo "❌ Could not find hdc - set HDC_BIN to the hdc of your OpenHarmony SDK or DevEco Studio."
   exit 1
 fi
 

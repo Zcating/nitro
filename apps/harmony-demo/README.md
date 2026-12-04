@@ -47,9 +47,11 @@ the second command is only needed when `packages/nitrogen/lib` is missing - for 
 after a partial install, where `node_modules/.bin/nitrogen` falls back to a stale global
 copy of nitrogen.
 
-The scripts pick up DevEco Studio from `DEVECO_DIR` (default:
-`/Volumes/codebase/applications/DevEco-Studio.app`) and the SDK from `DEVECO_SDK_HOME`
-(default: `$DEVECO_DIR/Contents/sdk/default`). Override both if your installation lives elsewhere.
+The scripts pick up DevEco Studio from `DEVECO_DIR` (no built-in default: when the
+variable is not set, `/Applications/DevEco-Studio.app` and
+`~/Applications/DevEco-Studio.app` are probed) and the SDK from `DEVECO_SDK_HOME`
+(default: `$DEVECO_DIR/Contents/sdk/default`). Set `DEVECO_DIR` if your installation
+lives elsewhere.
 
 ### 1. Build nitrogen
 

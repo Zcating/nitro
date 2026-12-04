@@ -22,7 +22,21 @@
 set -euo pipefail
 
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DEVECO_DIR="${DEVECO_DIR:-/Volumes/codebase/applications/DevEco-Studio.app}"
+# DevEco Studio is not in a fixed place: set DEVECO_DIR to your installation. The usual
+# macOS locations are probed when the variable is not set.
+DEVECO_DIR="${DEVECO_DIR:-}"
+if [[ -z "$DEVECO_DIR" ]]; then
+  for CANDIDATE in "/Applications/DevEco-Studio.app" "${HOME}/Applications/DevEco-Studio.app"; do
+    if [[ -d "$CANDIDATE" ]]; then
+      DEVECO_DIR="$CANDIDATE"
+      break
+    fi
+  done
+fi
+if [[ -z "$DEVECO_DIR" || ! -d "$DEVECO_DIR" ]]; then
+  echo "❌ Could not find DevEco Studio - set DEVECO_DIR to your installation."
+  exit 1
+fi
 DEVECO_SDK_HOME="${DEVECO_SDK_HOME:-$DEVECO_DIR/Contents/sdk/default}"
 HVIGORW="$DEVECO_DIR/Contents/tools/hvigor/bin/hvigorw.js"
 OHPM="$DEVECO_DIR/Contents/tools/ohpm/bin/ohpm"
