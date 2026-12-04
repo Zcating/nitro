@@ -15,7 +15,9 @@
 #                     A HarmonyOS signing profile is bound to one specific bundle
 #                     name, so if your profile isn't bound to the bundle name in
 #                     `harmony/AppScope/app.json5` you have to pass the bundle
-#                     name of your profile here. The file is restored afterwards.
+#                     name of your profile here. The file is restored afterwards,
+#                     and a `.bak` left behind by an interrupted build is restored
+#                     when the script starts.
 #
 set -euo pipefail
 
@@ -38,8 +40,21 @@ export PATH="$DEVECO_DIR/Contents/tools/node/bin:$PATH"
 # ------------------------------------------------------------------------------------
 # The bundle name
 # ------------------------------------------------------------------------------------
+# A previous build that was killed hard (SIGKILL, crash or power loss) never ran the
+# EXIT trap below, so it may have left `app.json5.bak` behind while `app.json5` still
+# holds the bundle name that was patched in for that build. Restore the original file
+# *before* reading the name, otherwise this run would silently continue with the
+# leftover name instead of the one committed to the repository.
+if [[ -f "$APP_JSON.bak" ]]; then
+  echo "♻️  Found a leftover $APP_JSON.bak (the previous build was interrupted) - restoring $APP_JSON."
+  mv -f "$APP_JSON.bak" "$APP_JSON"
+fi
+
 # The bundle name of the app is defined in `AppScope/app.json5`. A HarmonyOS signing
-# profile is bound to exactly one bundle name, so we allow overriding it for the build.
+# profile is bound to exactly one bundle name, so we allow overriding it for the build -
+# that is the only reason `app.json5` is patched at all (an app whose name doesn't match
+# the profile cannot be signed). The file is restored on exit, and by the block above if
+# a previous run never got that far.
 CURRENT_BUNDLE_NAME="$(sed -n 's/.*"bundleName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$APP_JSON" | head -1)"
 BUNDLE_NAME="${NITRO_HARMONY_BUNDLE_NAME:-$CURRENT_BUNDLE_NAME}"
 

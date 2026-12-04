@@ -96,6 +96,9 @@ apps/*/.harness/
 .hvigor/
 # dependencies installed by `ohpm` (contains the generated libnitroharmony.so)
 oh_modules/
+# `build-hap.sh` patches the bundle name into app.json5 with `sed -i.bak` and restores
+# it on exit - a backup is only left behind by an interrupted build, never committed
+*.bak
 # device screenshots that `apps/harmony-demo/scripts/run-on-device.sh` writes
 apps/harmony-demo/harmony/nitro_harmony_demo.jpeg
 
