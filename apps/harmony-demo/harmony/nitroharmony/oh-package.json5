@@ -6,5 +6,7 @@
   "main": "index.ets",
   "author": "",
   "license": "MIT",
-  "dependencies": {}
+  "devDependencies": {
+    "libnitroharmony.so": "file:./src/main/cpp/types/libnitroharmony"
+  }
 }

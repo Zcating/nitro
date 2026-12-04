@@ -6,8 +6,13 @@
 #
 # The resulting `.har` contains:
 # - `src/main/ets/*.ets`      - the ArkTS classes of the generated HybridObjects
-# - `src/main/cpp/*`          - the C++ specs, the Node-API glue and the runtime
 # - `src/main/cpp/types/*`    - the type declarations of the native module
+# - `libs/arm64-v8a/*.so`     - the compiled native library (and `libc++_shared.so`),
+#                               so consuming apps only use the ArkTS API
+#
+# The C++ sources are only copied into the module while it builds; hvigor compiles
+# them into `libnitroharmony.so` and packs that into `libs/`, then they are removed
+# again so the repository doesn't accumulate build inputs.
 #
 set -euo pipefail
 
@@ -17,6 +22,7 @@ HAR_MODULE_DIR="$DEMO_DIR/harmony/nitroharmony"
 DEVECO_DIR="${DEVECO_DIR:-/Volumes/codebase/applications/DevEco-Studio.app}"
 DEVECO_SDK_HOME="${DEVECO_SDK_HOME:-$DEVECO_DIR/Contents/sdk/default}"
 HVIGORW="$DEVECO_DIR/Contents/tools/hvigor/bin/hvigorw.js"
+OHPM="$DEVECO_DIR/Contents/tools/ohpm/bin/ohpm"
 NODE_BIN="$DEVECO_DIR/Contents/tools/node/bin/node"
 MODULE_NAME="nitroharmony"
 
@@ -47,6 +53,58 @@ cp "$GENERATED_DIR"/harmony/ets/*.ets "$HAR_MODULE_DIR/src/main/ets/"
 
 # The C++ specs, the Node-API glue and the runtime
 cp "$GENERATED_DIR"/harmony/c++/* "$HAR_MODULE_DIR/src/main/cpp/"
+
+# The C++ implementation of the HybridObjects. It lives in the demo app
+# (`harmony/entry/src/main/cpp`), but it is the implementation of the *module* -
+# without it the .har would only contain the generated glue and would not have a
+# native library that a consuming app can actually call. It is copied in for the
+# duration of the build and removed again below, so it does not get duplicated in
+# the repository.
+cp "$DEMO_DIR"/harmony/entry/src/main/cpp/HybridGreeting.hpp "$HAR_MODULE_DIR/src/main/cpp/"
+cp "$DEMO_DIR"/harmony/entry/src/main/cpp/HybridGreeting.cpp "$HAR_MODULE_DIR/src/main/cpp/"
+
+# The CMake project of the .har module. It compiles the C++ sources that were
+# copied into this module (the generated specs/glue/runtime and the HybridObject
+# implementation) into `libnitroharmony.so`; hvigor packs that `.so` into the `.har`.
+cat > "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt" <<'EOF'
+# The CMake project of the nitroharmony .har module.
+cmake_minimum_required(VERSION 3.5.0)
+project(nitroharmony)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# The generated Node-API module registration, the generated Node-API glue and the
+# implementation of the HybridObjects - all copied into this module by build-har.sh.
+file(GLOB NITROHARMONY_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/NitroHarmonyModule.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreetingSpecNAPI.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreeting.cpp"
+)
+
+add_library(nitroharmony SHARED ${NITROHARMONY_SOURCES})
+
+target_include_directories(nitroharmony PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
+target_link_libraries(nitroharmony PUBLIC
+  libace_napi.z.so   # <-- Node-API (ArkTS <-> C++)
+  libhilog_ndk.z.so  # <-- Logging
+)
+EOF
+
+# The implementation and the CMakeLists only exist in this module while it is
+# being built - they are not committed, so remove them (and the native library
+# that hvigor stages in `libs/`) when the script exits, keeping the working tree
+# clean. hvigor packs the `.so` into the `.har` before this runs.
+cleanup_har_module_sources() {
+  rm -f "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.hpp" \
+        "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.cpp" \
+        "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt"
+  rm -rf "$HAR_MODULE_DIR/libs"
+}
+trap cleanup_har_module_sources EXIT
 
 # The type declarations of the native module
 if [[ -d "$GENERATED_DIR/harmony/ets/types" ]]; then
@@ -93,14 +151,25 @@ cat > "$HAR_MODULE_DIR/oh-package.json5" <<EOF
   "main": "index.ets",
   "author": "",
   "license": "MIT",
-  "dependencies": {}
+  "devDependencies": {
+    "libnitroharmony.so": "file:./src/main/cpp/types/libnitroharmony"
+  }
 }
 EOF
 
 cat > "$HAR_MODULE_DIR/build-profile.json5" <<EOF
 {
   "apiType": "stageMode",
-  "buildOption": {},
+  "buildOption": {
+    "externalNativeOptions": {
+      "path": "./src/main/cpp/CMakeLists.txt",
+      "arguments": "",
+      "cppFlags": "-fstack-protector-strong -fPIC -ftrapv -D_FORTIFY_SOURCE=2 -O2 -frtti -fexceptions",
+      "abiFilters": [
+        "arm64-v8a"
+      ]
+    }
+  },
   "targets": [
     {
       "name": "default",
@@ -163,6 +232,15 @@ if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 fi
 cd "$DEMO_DIR/harmony"
+# The har module compiles the generated `HybridGreeting.ets`, which imports the
+# `libnitroharmony.so` type declarations that are bundled in
+# `src/main/cpp/types/libnitroharmony`. Without installing that (local) dependency,
+# ArkTS cannot resolve the native module and `createHybridGreeting()` degrades to
+# `any` - which fails the HAR's strict ArkTS compile (`arkts-no-any-unknown`).
+echo "📦 Installing the .har module's ohpm dependencies..."
+export PATH="$DEVECO_DIR/Contents/tools/node/bin:$PATH"
+(cd "$HAR_MODULE_DIR" && "$OHPM" install)
+
 export DEVECO_SDK_HOME
 "$NODE_BIN" "$HVIGORW" assembleHar \
   --no-daemon \
@@ -173,6 +251,13 @@ export DEVECO_SDK_HOME
 
 HAR_FILE="$HAR_MODULE_DIR/build/default/outputs/default/$MODULE_NAME.har"
 if [[ -f "$HAR_FILE" ]]; then
+  # A `.har` is only useful to another project if it ships the native library -
+  # otherwise the consuming app has nothing to load `libnitroharmony.so` from.
+  if ! tar -tzf "$HAR_FILE" | grep -qx "package/libs/arm64-v8a/lib$MODULE_NAME.so"; then
+    echo "❌ The built .har does not contain the native library lib$MODULE_NAME.so!" >&2
+    tar -tzf "$HAR_FILE" >&2
+    exit 1
+  fi
   echo "✅ Built $HAR_FILE"
 else
   echo "❌ Could not find the built .har file at $HAR_FILE"

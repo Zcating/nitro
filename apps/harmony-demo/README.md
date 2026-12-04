@@ -209,6 +209,26 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!  <- ArkTS side
    ./scripts/build-har.sh
    ```
 
+   The resulting `harmony/nitroharmony/build/default/outputs/default/nitroharmony.har` is
+   self-contained: it ships the compiled `libs/arm64-v8a/libnitroharmony.so` next to the generated
+   ArkTS classes, so another project only needs to declare the `.har` as a dependency and import
+   from `nitroharmony` - no C++ and no generated code required on the consuming side:
+
+   ```json5
+   // entry/oh-package.json5 of the consuming project
+   "dependencies": {
+     "nitroharmony": "file:<absolute path to nitroharmony.har>"
+   }
+   ```
+
+   ```ts
+   import { HybridGreeting } from 'nitroharmony'
+   ```
+
+   This is verified end-to-end: a separate DevEco project that depends on the `.har` through `ohpm`
+   builds, installs and runs on a HarmonyOS NEXT device, `greet()` returns its value and the
+   background-thread event arrives in the ArkTS listener.
+
 ## Known limitations
 
 The `harmony` target is a **minimal viable spike** - it deliberately supports a subset of Nitro:
