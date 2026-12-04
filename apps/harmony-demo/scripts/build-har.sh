@@ -26,7 +26,20 @@ if [[ ! -d "$GENERATED_DIR/harmony/ets" ]]; then
 fi
 
 echo "📦 Assembling the .har module in $HAR_MODULE_DIR..."
-rm -rf "$HAR_MODULE_DIR/src"
+
+# `src/` is committed: it holds the ArkTS wrapper class, the C++ specs/glue and the
+# type declarations that nitrogen generated. Do not `rm -rf` it - a clean checkout
+# would lose tracked files. Instead, delete only the files a previous run left
+# behind that are *not* tracked by git; the tracked ones are overwritten by the
+# `cp` calls below with the same generated content. The check further down then
+# asserts that no tracked file went missing.
+if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  while IFS= read -r -d '' LEFTOVER; do
+    rm -f "$DEMO_DIR/$LEFTOVER"
+  done < <(git -C "$DEMO_DIR" ls-files --others --exclude-standard -z \
+    -- "$HAR_MODULE_DIR/src")
+  find "$HAR_MODULE_DIR/src" -type d -empty -delete 2>/dev/null || true
+fi
 mkdir -p "$HAR_MODULE_DIR/src/main/ets" "$HAR_MODULE_DIR/src/main/cpp" "$HAR_MODULE_DIR/hvigor"
 
 # The ArkTS classes
@@ -136,6 +149,19 @@ cat > "$HAR_MODULE_DIR/src/main/module.json5" <<EOF
 EOF
 
 echo "🔨 Building the .har package..."
+if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  MISSING_TRACKED_FILES=0
+  while IFS= read -r TRACKED_FILE; do
+    if [[ ! -e "$DEMO_DIR/$TRACKED_FILE" ]]; then
+      echo "❌ A tracked file is missing after assembling the module: $TRACKED_FILE" >&2
+      MISSING_TRACKED_FILES=1
+    fi
+  done < <(git -C "$DEMO_DIR" ls-files -- "$HAR_MODULE_DIR/src")
+  if [[ "$MISSING_TRACKED_FILES" -ne 0 ]]; then
+    echo "❌ Refusing to build - the assembly step deleted files that are tracked by git." >&2
+    exit 1
+  fi
+fi
 cd "$DEMO_DIR/harmony"
 export DEVECO_SDK_HOME
 "$NODE_BIN" "$HVIGORW" assembleHar \
