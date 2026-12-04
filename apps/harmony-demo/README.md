@@ -33,6 +33,20 @@ Everything below runs from the root of this repository.
 - A Node.js on the `PATH` (the `hvigorw`/`ohpm` wrappers need one - DevEco ships its own)
 - `bun` (this repo uses `bun` as its package manager)
 
+Install the workspace dependencies from the repository root, and build the nitrogen CLI -
+the demo runs the compiled `packages/nitrogen/lib`, not the TypeScript sources:
+
+```sh
+cd <repo root>
+bun install          # links node_modules/.bin/nitrogen to packages/nitrogen
+bun nitrogen build   # compiles packages/nitrogen/lib (the `nitrogen` binary)
+```
+
+`bun install` runs the root `postinstall` (`bun run build`), which builds every package, so
+the second command is only needed when `packages/nitrogen/lib` is missing - for example
+after a partial install, where `node_modules/.bin/nitrogen` falls back to a stale global
+copy of nitrogen.
+
 The scripts pick up DevEco Studio from `DEVECO_DIR` (default:
 `/Volumes/codebase/applications/DevEco-Studio.app`) and the SDK from `DEVECO_SDK_HOME`
 (default: `$DEVECO_DIR/Contents/sdk/default`). Override both if your installation lives elsewhere.
@@ -105,6 +119,28 @@ The signed `.hap` ends up at `harmony/entry/build/default/outputs/default/entry-
 > restores it afterwards).
 
 ### 5. Run it on a device
+
+Unlock the device first: HarmonyOS NEXT refuses to start an ability while the screen is
+locked (`aa start` fails with error `10106102`), and the screen locks itself again after a
+short idle timeout. The `keep-screen-awake` helper wakes the screen and enters the lock
+screen PIN (`PIN`, default `123456`):
+
+```sh
+keep-screen-awake                      # first run `keep-screen-awake install` once
+keep-screen-awake 23EGL24523000052     # pass the device serial to pick a device
+```
+
+`hdc` is not on the `PATH` by default, so tell the script where it is with `HDC_BIN` - it
+falls back to `hdc` on the `PATH` when the variable is unset:
+
+```sh
+# the standalone OpenHarmony SDK ...
+export HDC_BIN=$HOME/Library/OpenHarmony/Sdk/23/toolchains/hdc
+# ... or the one that ships with DevEco Studio
+export HDC_BIN=$DEVECO_DIR/Contents/sdk/default/openharmony/toolchains/hdc
+```
+
+Then install, start and capture the logs:
 
 ```sh
 cd apps/harmony-demo
