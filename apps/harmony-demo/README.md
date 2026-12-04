@@ -128,7 +128,7 @@ The signed `.hap` ends up at `harmony/entry/build/default/outputs/default/entry-
 > leftovers before assembling the module, and refuses to build if a tracked file went missing.
 > All of these paths are git-ignored, so `git status` stays clean. To clean up by hand, remove
 > `apps/harmony-demo/harmony/nitroharmony/libs` and delete the files listed by
-> `git ls-files --others --exclude-standard -- apps/harmony-demo/harmony/nitroharmony/src`.
+> `git ls-files --others --ignored --exclude-standard -- apps/harmony-demo/harmony/nitroharmony/src`.
 
 
 ### 5. Run it on a device
