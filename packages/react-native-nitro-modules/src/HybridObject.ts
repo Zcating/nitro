@@ -7,6 +7,14 @@
 export interface PlatformSpec {
   ios?: 'c++' | 'swift'
   android?: 'c++' | 'kotlin'
+  /**
+   * HarmonyOS (OpenHarmony).
+   *
+   * HybridObjects for HarmonyOS are implemented in C++ and are exposed to ArkTS
+   * via Node-API. Nitrogen generates the C++ HybridObject, the Node-API glue and
+   * an ArkTS (`.ets`) wrapper class for them.
+   */
+  harmony?: 'c++'
 }
 
 /**

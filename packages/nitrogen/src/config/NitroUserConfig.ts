@@ -26,6 +26,15 @@ const autolinkingAndroidImplementationSchema = z.object({
   implementationClassName: z.string(),
 })
 
+/**
+ * HybridObjects for HarmonyOS are always implemented in C++ and are exposed to
+ * ArkTS via Node-API, so only `c++` is allowed here.
+ */
+const autolinkingHarmonyImplementationSchema = z.object({
+  language: z.literal('c++'),
+  implementationClassName: z.string(),
+})
+
 const autolinkingPlatformImplementationSchema = z.object({
   language: autolinkingLanguageSchema,
   implementationClassName: z.string(),
@@ -36,6 +45,7 @@ const autolinkingModernHybridObjectSchema = z
     all: autolinkingAllImplementationSchema.optional(),
     ios: autolinkingIOSImplementationSchema.optional(),
     android: autolinkingAndroidImplementationSchema.optional(),
+    harmony: autolinkingHarmonyImplementationSchema.optional(),
   })
   .catchall(autolinkingPlatformImplementationSchema)
   .superRefine((value, ctx) => {
@@ -133,6 +143,9 @@ export type AutolinkingIOSImplementation = z.infer<
 export type AutolinkingAndroidImplementation = z.infer<
   typeof autolinkingAndroidImplementationSchema
 >
+export type AutolinkingHarmonyImplementation = z.infer<
+  typeof autolinkingHarmonyImplementationSchema
+>
 export type AutolinkingPlatformImplementation = z.infer<
   typeof autolinkingPlatformImplementationSchema
 >
@@ -201,6 +214,29 @@ export const NitroUserConfigSchema = z.object({
       .regex(safeNamePattern)
       .refine(isNotReservedKeyword, isReservedKeywordError),
   }),
+  /**
+   * HarmonyOS (OpenHarmony) specific options.
+   *
+   * This is only required if the module has HybridObjects that declare the
+   * `harmony` platform.
+   */
+  harmony: z
+    .object({
+      /**
+       * Represents the name of the HarmonyOS native module that hosts the
+       * generated C++ (Node-API) code.
+       *
+       * This is used as the name of the CMake target and, as a result, the name
+       * of the `.so` file that ArkTS imports (e.g. `nitroharmony` results in
+       * `libnitroharmony.so`).
+       * @example `NitroHarmony`
+       */
+      harmonyModuleName: z
+        .string()
+        .regex(safeNamePattern)
+        .refine(isNotReservedKeyword, isReservedKeywordError),
+    })
+    .optional(),
   /**
    * Configures the code that gets generated for autolinking (registering)
    * Hybrid Object constructors.

@@ -7,6 +7,7 @@ import {
   isAnyHybridSubclass,
   isDirectlyHybridObject,
   type Language,
+  type Platform,
   isHybridViewProps,
   isHybridViewMethods,
 } from './getPlatformSpecs.js'
@@ -20,10 +21,13 @@ import { Parameter } from './syntax/Parameter.js'
 import { getBaseTypes, getHybridObjectNitroModuleConfig } from './utils.js'
 import { NitroConfig } from './config/NitroConfig.js'
 import { isMemberOverridingFromBase } from './syntax/isMemberOverridingFromBase.js'
+import { createHarmonyHybridObject } from './syntax/harmony/createHarmonyHybridObject.js'
+import { Logger } from './Logger.js'
 
 export function generatePlatformFiles(
   interfaceType: Type,
-  language: Language
+  language: Language,
+  platform: Platform
 ): SourceFile[] {
   const spec = getHybridObjectSpec(interfaceType, language)
 
@@ -34,6 +38,9 @@ export function generatePlatformFiles(
 
   switch (language) {
     case 'c++':
+      if (platform === 'harmony') {
+        return generateHarmonyFiles(spec)
+      }
       return generateCppFiles(spec)
     case 'swift':
       return generateSwiftFiles(spec)
@@ -194,4 +201,47 @@ function generateKotlinFiles(spec: HybridObjectSpec): SourceFile[] {
   // 2. Generate Kotlin specific files and potentially a C++ binding layer
   const kotlinFiles = createKotlinHybridObject(spec)
   return [...cppFiles, ...kotlinFiles]
+}
+
+/**
+ * Generates all files for a HybridObject on the HarmonyOS platform.
+ *
+ * HarmonyOS HybridObjects are implemented in C++ and are exposed to ArkTS
+ * through Node-API, so this generates the C++ spec, the Node-API glue, an ArkTS
+ * wrapper class and the type declarations of the native module.
+ */
+function generateHarmonyFiles(spec: HybridObjectSpec): SourceFile[] {
+  if (spec.config.isExternalConfig) {
+    throw new Error(
+      `The HarmonyOS platform does not support external Nitro modules yet! ` +
+        `(${spec.name} is defined in a different Nitro module.)`
+    )
+  }
+  if (spec.isHybridView) {
+    throw new Error(
+      `Hybrid Views are not supported on the HarmonyOS platform yet! (${spec.name})`
+    )
+  }
+
+  const implementation = spec.config.getPlatformAutolinkedImplementation(
+    spec.name,
+    'harmony'
+  )
+  if (implementation == null) {
+    Logger.warn(
+      `⚠️   The HybridObject "${spec.name}" declares the harmony platform, but is not ` +
+        `registered in the "autolinking" section of your nitro.json! ` +
+        `It cannot be created from ArkTS.`
+    )
+    return createHarmonyHybridObject(spec, undefined)
+  }
+  if (implementation.language !== 'c++') {
+    throw new Error(
+      `The HybridObject "${spec.name}" cannot be autolinked on HarmonyOS - ` +
+        `Language "${implementation.language}" is not supported on HarmonyOS! ` +
+        `Only "c++" implementations are supported.`
+    )
+  }
+
+  return createHarmonyHybridObject(spec, implementation.implementationClassName)
 }

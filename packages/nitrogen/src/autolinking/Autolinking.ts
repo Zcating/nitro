@@ -1,7 +1,7 @@
 import type { Platform } from '../getPlatformSpecs.js'
 import type { SourceFile } from '../syntax/SourceFile.js'
 
-type AutolinkingFile = Omit<SourceFile, 'language'>
+type AutolinkingFile = SourceFile
 
 export interface Autolinking {
   platform: Platform

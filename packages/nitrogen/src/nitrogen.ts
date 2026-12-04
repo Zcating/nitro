@@ -22,6 +22,7 @@ import { Logger } from './Logger.js'
 import { NitroConfig } from './config/NitroConfig.js'
 import { createIOSAutolinking } from './autolinking/createIOSAutolinking.js'
 import { createAndroidAutolinking } from './autolinking/createAndroidAutolinking.js'
+import { createHarmonyAutolinking } from './autolinking/harmony/createHarmonyAutolinking.js'
 import type { Autolinking } from './autolinking/Autolinking.js'
 import { createGitAttributes } from './createGitAttributes.js'
 import type { PlatformSpec } from 'react-native-nitro-modules'
@@ -89,6 +90,7 @@ export async function runNitrogen({
   }
 
   const usedPlatforms: Platform[] = []
+  const harmonyHybridObjects: string[] = []
   const filesAfter: string[] = []
   const writtenFiles: SourceFile[] = []
 
@@ -134,7 +136,10 @@ export async function runNitrogen({
         let allFiles = platforms.flatMap((p) => {
           usedPlatforms.push(p)
           const language = platformSpec[p]!
-          const r = generatePlatformFiles(declaration.getType(), language)
+          if (p === 'harmony') {
+            harmonyHybridObjects.push(typeName)
+          }
+          const r = generatePlatformFiles(declaration.getType(), language, p)
           return r
         })
         allFiles = deduplicateFiles(allFiles)
@@ -202,6 +207,9 @@ export async function runNitrogen({
   }
   if (usedPlatforms.includes('android')) {
     autolinkingFiles.push(createAndroidAutolinking(writtenFiles))
+  }
+  if (usedPlatforms.includes('harmony')) {
+    autolinkingFiles.push(createHarmonyAutolinking({ harmonyHybridObjects }))
   }
 
   for (const autolinking of autolinkingFiles) {

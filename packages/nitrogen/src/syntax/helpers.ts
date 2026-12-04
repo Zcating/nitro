@@ -5,7 +5,7 @@ import { getTypeAs } from './types/getTypeAs.js'
 import { OptionalType } from './types/OptionalType.js'
 import { ArrayType } from './types/ArrayType.js'
 
-type Comment = '///' | '#'
+type Comment = '///' | '#' | '//'
 
 export function createFileMetadataString(
   filename: string,

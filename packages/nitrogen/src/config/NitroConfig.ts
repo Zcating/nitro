@@ -76,6 +76,22 @@ export class NitroConfig {
   }
 
   /**
+   * Returns the name of the HarmonyOS native module (aka the name of the CMake
+   * target and of the `.so` file) that hosts the generated Node-API code.
+   * @example `nitroharmony`
+   */
+  getHarmonyModuleName(): string {
+    const harmony = this.config.harmony
+    if (harmony == null) {
+      throw new Error(
+        `No "harmony" configuration found! ` +
+          `Add a "harmony" section with a "harmonyModuleName" to your nitro.json to use the HarmonyOS platform.`
+      )
+    }
+    return harmony.harmonyModuleName
+  }
+
+  /**
    * Represents the Android namespace of the module that will be generated.
    * This can have multiple sub-namespaces, and is always relative to `com.margelo.nitro`.
    * @example `['image']` -> `com.margelo.nitro.image`

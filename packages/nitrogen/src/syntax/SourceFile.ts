@@ -2,6 +2,22 @@ import type { Language, Platform } from '../getPlatformSpecs.js'
 import type { Type } from './types/Type.js'
 
 /**
+ * The languages Nitrogen can write files in.
+ *
+ * This is a superset of {@linkcode Language} - it also contains the languages
+ * that are used for build files (e.g. `cmake`) and `ets`, which is used for
+ * ArkTS files that are generated for the HarmonyOS platform.
+ */
+export type OutputLanguage =
+  | Language
+  | 'ets'
+  | 'cmake'
+  | 'gradle'
+  | 'json'
+  | 'objective-c++'
+  | 'ruby'
+
+/**
  * Represents a file with source code, in a specific programming language.
  */
 export interface SourceFile {
@@ -20,7 +36,7 @@ export interface SourceFile {
   /**
    * The language the {@linkcode content} is written in (e.g. `c++`)
    */
-  language: Language
+  language: OutputLanguage
   /**
    * The platform this file can be used on or is created for. (e.g. `ios`)
    */
@@ -61,7 +77,7 @@ export interface SourceImport {
   /**
    * The language this file is written in (e.g. `c++`)
    */
-  language: Language
+  language: OutputLanguage
   /**
    * Whether the import is a user-defined header (something local, like `"MyObject.hpp"`)
    * or a shared system header (like `<NitroModules/HybridObject.hpp>`)
@@ -72,7 +88,7 @@ export interface SourceImport {
 type GroupedFiles = Record<SourceFile['platform'], SourceFile[]>
 
 export function groupByPlatform(files: SourceFile[]): GroupedFiles {
-  const result: GroupedFiles = { shared: [], ios: [], android: [] }
+  const result: GroupedFiles = { shared: [], ios: [], android: [], harmony: [] }
   for (const file of files) {
     result[file.platform].push(file)
   }
