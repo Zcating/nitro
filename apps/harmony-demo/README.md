@@ -113,16 +113,50 @@ DEVECO_SDK_HOME=$DEVECO_DIR/Contents/sdk/default \
 
 The signed `.hap` ends up at `harmony/entry/build/default/outputs/default/entry-default-signed.hap`.
 
-> **Signing**: the `build-profile.json5` points at the debug signing material in `~/.ohos/config/`
-> (DevEco's default debug keystore) - you'll have to point it at your own material. A HarmonyOS
-> signing profile is bound to exactly one bundle name, so if your profile isn't bound to the bundle
-> name in `harmony/AppScope/app.json5` you have to build with
-> `NITRO_HARMONY_BUNDLE_NAME=<your bundle name>` (the script temporarily patches the file and
-> restores it afterwards).
+#### Signing material
+
+The repository ships no signing material: `harmony/build-profile.json5` only contains
+placeholders, because a signing configuration is machine-specific - absolute paths into the local
+`~/.ohos/config` directory, a keystore and its passwords. Put your own material in the git-ignored
+`harmony/signing-config.local.json`, next to `build-profile.json5`; its structure matches the
+`signingConfigs` block of `build-profile.json5`, so copy that block and fill it in:
+
+```json
+{
+  "signingConfigs": [
+    {
+      "name": "default",
+      "type": "HarmonyOS",
+      "material": {
+        "certpath": "/path/to/your-certificate.cer",
+        "keyAlias": "your key alias",
+        "keyPassword": "your key password",
+        "profile": "/path/to/your-profile.p7b",
+        "signAlg": "SHA256withECDSA",
+        "storeFile": "/path/to/your-keystore.p12",
+        "storePassword": "your keystore password"
+      }
+    }
+  ]
+}
+```
+
+DevEco Studio stores the debug material it generates in `~/.ohos/config/` - point the paths there
+when you use the debug signing. The file has to be plain JSON (no comments) and is listed in
+`.gitignore`, so it never enters the repository. `build-hap.sh` merges it into
+`build-profile.json5` for the duration of the build and restores the committed file afterwards; it
+refuses to start when the file is missing.
+
+A HarmonyOS signing profile is bound to exactly one bundle name, so if your profile isn't bound to
+the bundle name in `harmony/AppScope/app.json5` you have to build with
+`NITRO_HARMONY_BUNDLE_NAME=<your bundle name>` (the script temporarily patches the file and
+restores it afterwards).
 
 > **Interrupted builds**: a build that is killed hard (`SIGKILL`, power loss) never runs its
-> `EXIT` trap. `build-hap.sh` can leave `AppScope/app.json5.bak` behind - the next run restores it
-> before reading the bundle name. `build-har.sh` can leave its temporary
+> `EXIT` trap. `build-hap.sh` can leave `AppScope/app.json5.bak` or `build-profile.json5.bak`
+> behind - the next run restores both before reading the bundle name and before merging the
+> signing material, and the backup always holds the committed file, so the repository copy never
+> keeps a local path. `build-har.sh` can leave its temporary
 > `HybridGreeting.{hpp,cpp}` / `CMakeLists.txt` copies in `harmony/nitroharmony/src/main/cpp/`
 > and hvigor's staged `libs/` in `harmony/nitroharmony/`; the next run removes only untracked
 > leftovers before assembling the module, and refuses to build if a tracked file went missing.

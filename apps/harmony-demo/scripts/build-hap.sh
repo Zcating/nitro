@@ -19,6 +19,14 @@
 #                     and a `.bak` left behind by an interrupted build is restored
 #                     when the script starts.
 #
+# Signing:
+# - The signing material is machine-specific and therefore not committed: the
+#   committed `harmony/build-profile.json5` only contains placeholders. Put your
+#   own material into the git-ignored `harmony/signing-config.local.json` (see
+#   README.md); it is merged into `build-profile.json5` for the build and the
+#   committed file is restored on exit. A `.bak` left behind by an interrupted
+#   build is restored when the script starts.
+#
 set -euo pipefail
 
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,6 +50,8 @@ HVIGORW="$DEVECO_DIR/Contents/tools/hvigor/bin/hvigorw.js"
 OHPM="$DEVECO_DIR/Contents/tools/ohpm/bin/ohpm"
 NODE_BIN="$DEVECO_DIR/Contents/tools/node/bin/node"
 APP_JSON="$DEMO_DIR/harmony/AppScope/app.json5"
+BUILD_PROFILE="$DEMO_DIR/harmony/build-profile.json5"
+SIGNING_LOCAL="$DEMO_DIR/harmony/signing-config.local.json"
 
 if [[ ! -f "$HVIGORW" ]]; then
   echo "❌ Could not find hvigorw at $HVIGORW - set DEVECO_DIR!"
@@ -78,6 +88,74 @@ restore_app_json() {
   fi
 }
 trap restore_app_json EXIT
+
+# ------------------------------------------------------------------------------------
+# The signing material
+# ------------------------------------------------------------------------------------
+# The signing material is machine-specific (absolute paths into `~/.ohos/config`, a
+# keystore and its passwords), so the committed `build-profile.json5` only carries
+# placeholders and the real material lives in the git-ignored `signing-config.local.json`
+# next to it. It is merged into `build-profile.json5` for the build and the committed
+# file is restored on exit. A build that was killed hard (SIGKILL, power loss) never ran
+# the EXIT trap and left a `build-profile.json5.bak` behind; that backup is always the
+# committed file, so restoring it here also removes the material the interrupted run had
+# merged in - the repository copy must never keep a local path.
+if [[ -f "$BUILD_PROFILE.bak" ]]; then
+  echo "♻️  Found a leftover $BUILD_PROFILE.bak (the previous build was interrupted) - restoring $BUILD_PROFILE."
+  mv -f "$BUILD_PROFILE.bak" "$BUILD_PROFILE"
+fi
+
+restore_build_profile() {
+  if [[ -f "$BUILD_PROFILE.bak" ]]; then
+    mv -f "$BUILD_PROFILE.bak" "$BUILD_PROFILE"
+  fi
+}
+
+restore_on_exit() {
+  restore_build_profile
+  restore_app_json
+}
+trap restore_on_exit EXIT
+
+# The committed file only holds placeholders, so it cannot produce the signed `.hap`
+# this script is for - fail with instructions instead of half-way through the build.
+if [[ ! -f "$SIGNING_LOCAL" ]]; then
+  echo "❌ No signing material found at $SIGNING_LOCAL."
+  echo "   The repository only contains placeholders - copy your signing configuration"
+  echo "   into that (git-ignored) file, see apps/harmony-demo/README.md."
+  exit 1
+fi
+
+echo "🔧 Merging the local signing material from signing-config.local.json..."
+"$NODE_BIN" -e '
+const fs = require("fs")
+const [profilePath, backupPath, localPath] = process.argv.slice(1)
+// Plain JSON on purpose: both files are parsed with JSON.parse, so neither may
+// contain comments.
+const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"))
+const local = JSON.parse(fs.readFileSync(localPath, "utf8"))
+if (!Array.isArray(local.signingConfigs) || local.signingConfigs.length === 0) {
+  console.error(`${localPath} must define a non-empty "signingConfigs" array.`)
+  process.exit(1)
+}
+const names = new Set(local.signingConfigs.map((config) => config.name))
+for (const product of profile.app.products || []) {
+  const name = product.signingConfig ? product.signingConfig.split(".").pop() : undefined
+  if (name && !names.has(name)) {
+    console.error(`Product "${product.name}" signs with "${product.signingConfig}", but ${localPath} does not define it.`)
+    process.exit(1)
+  }
+}
+// A `.bak` from an interrupted build was restored above - never clobber it, the
+// committed file it holds would be lost.
+if (fs.existsSync(backupPath)) {
+  console.error(`Refusing to overwrite the existing ${backupPath}.`)
+  process.exit(1)
+}
+fs.copyFileSync(profilePath, backupPath)
+profile.app.signingConfigs = local.signingConfigs
+fs.writeFileSync(profilePath, JSON.stringify(profile, null, 2) + "\n")
+' "$BUILD_PROFILE" "$BUILD_PROFILE.bak" "$SIGNING_LOCAL"
 
 if [[ "$BUNDLE_NAME" != "$CURRENT_BUNDLE_NAME" ]]; then
   echo "🔧 Building with the bundle name '$BUNDLE_NAME' (instead of '$CURRENT_BUNDLE_NAME')..."

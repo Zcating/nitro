@@ -99,6 +99,10 @@ oh_modules/
 # `build-hap.sh` patches the bundle name into app.json5 with `sed -i.bak` and restores
 # it on exit - a backup is only left behind by an interrupted build, never committed
 *.bak
+# the machine-local signing material: `build-profile.json5` only contains placeholders,
+# `build-hap.sh` merges this file into it for the duration of the build (see the
+# harmony-demo README) - signing material never enters the repository
+apps/harmony-demo/harmony/signing-config.local.json
 # `build-har.sh` copies the HybridObject implementation and a CMakeLists into the
 # `nitroharmony` .har module and stages the compiled `.so` in `libs/` for the duration
 # of the build; a hard-killed build (SIGKILL, power loss) never runs its EXIT trap, so
