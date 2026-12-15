@@ -959,32 +959,50 @@ class ArkTsConversionRegistry {
       if (alternative instanceof EnumType) {
         const typeofCheck = alternative.jsType === 'union' ? 'string' : 'number'
         lines.push(`if (typeof value === "${typeofCheck}") {`, `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
-        fallback ??= castToArkTs('value', arkTsAlternative)
+        if (fallback === undefined) {
+          fallback = castToArkTs('value', arkTsAlternative)
+        }
       } else if (alternative.kind === 'string') {
         lines.push(`if (typeof value === "string") {`, `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
-        fallback ??= castToArkTs('value', arkTsAlternative)
+        if (fallback === undefined) {
+          fallback = castToArkTs('value', arkTsAlternative)
+        }
       } else if (alternative.kind === 'number' || alternative.kind === 'int64' || alternative.kind === 'uint64') {
         const nativeType = getHarmonyNativeDtsType(alternative)
         const typeofCheck = nativeType === 'bigint' ? 'bigint' : 'number'
         lines.push(`if (typeof value === "${typeofCheck}") {`, `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
-        fallback ??= castToArkTs('value', arkTsAlternative)
+        if (fallback === undefined) {
+          fallback = castToArkTs('value', arkTsAlternative)
+        }
       } else if (alternative.kind === 'boolean') {
         lines.push('if (typeof value === "boolean") {', `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
-        fallback ??= castToArkTs('value', arkTsAlternative)
+        if (fallback === undefined) {
+          fallback = castToArkTs('value', arkTsAlternative)
+        }
       } else if (alternative.kind === 'null') {
         lines.push('if (value === null) {', '  return null;', '}')
-        fallback ??= 'null'
+        if (fallback === undefined) {
+          fallback = 'null'
+        }
       } else if (alternative instanceof ArrayBufferType) {
         lines.push('if (value instanceof ArrayBuffer) {', '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative instanceof ErrorType) {
         lines.push('if (value instanceof Error) {', '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative instanceof ArrayType) {
         lines.push('if (Array.isArray(value)) {', `  return ${this.fromNative(alternative, 'value')};`, '}')
-        fallback ??= this.fromNative(alternative, 'value')
+        if (fallback === undefined) {
+          fallback = this.fromNative(alternative, 'value')
+        }
       } else {
-        fallback ??= castToArkTs('value', arkTsAlternative)
+        if (fallback === undefined) {
+          fallback = castToArkTs('value', arkTsAlternative)
+        }
       }
     }
     if (fallback !== undefined) {
@@ -1008,32 +1026,50 @@ class ArkTsConversionRegistry {
       if (alternative instanceof EnumType) {
         const typeofCheck = alternative.jsType === 'union' ? 'string' : 'number'
         lines.push(`if (typeof value === "${typeofCheck}") {`, '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative.kind === 'string') {
         lines.push('if (typeof value === "string") {', '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative.kind === 'number' || alternative.kind === 'int64' || alternative.kind === 'uint64') {
         const nativeType = getHarmonyNativeDtsType(alternative)
         const typeofCheck = nativeType === 'bigint' ? 'bigint' : 'number'
         lines.push(`if (typeof value === "${typeofCheck}") {`, '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative.kind === 'boolean') {
         lines.push('if (typeof value === "boolean") {', '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative.kind === 'null') {
         lines.push('if (value === null) {', '  return null;', '}')
-        fallback ??= 'null'
+        if (fallback === undefined) {
+          fallback = 'null'
+        }
       } else if (alternative instanceof ArrayBufferType) {
         lines.push('if (value instanceof ArrayBuffer) {', '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative instanceof ErrorType) {
         lines.push('if (value instanceof Error) {', '  return value;', '}')
-        fallback ??= 'value'
+        if (fallback === undefined) {
+          fallback = 'value'
+        }
       } else if (alternative instanceof ArrayType) {
         lines.push('if (Array.isArray(value)) {', `  return ${this.toNative(alternative, 'value')};`, '}')
-        fallback ??= this.toNative(alternative, 'value')
+        if (fallback === undefined) {
+          fallback = this.toNative(alternative, 'value')
+        }
       } else {
-        fallback ??= alternative instanceof StructType || alternative instanceof EnumType ? castToArkTs('value', 'Object') : 'value'
+        if (fallback === undefined) {
+          fallback = alternative instanceof StructType || alternative instanceof EnumType ? castToArkTs('value', 'Object') : 'value'
+        }
       }
     }
     if (fallback !== undefined) {

@@ -310,34 +310,6 @@ export function getHarmonyNativeDtsType(type: Type): string {
   throw new Error(`HarmonyOS cannot represent the TypeScript type "${actual.kind}" in a native declaration.`)
 }
 
-export interface HarmonyEvent {
-  name: string
-  methodName: string
-  listenerSetterName: string
-  emitterName: string
-  payloadType: Type
-}
-
-/** Legacy event helper retained for compatibility with the old event-style specs. */
-export function getHarmonyEvent(method: Method): HarmonyEvent | undefined {
-  if (method.parameters.length !== 1) return undefined
-  const parameter = method.parameters[0]!
-  const type = unwrapType(parameter.type)
-  if (!(type instanceof CallbackType)) return undefined
-  if (type.returnType.kind !== 'void' || type.parameters.length !== 1) return undefined
-  const payload = type.parameters[0]!
-  const rawName = method.name.startsWith('on') && method.name.length > 2 ? method.name.slice(2) : method.name
-  const name = rawName.charAt(0).toLowerCase() + rawName.slice(1)
-  const capitalized = name.charAt(0).toUpperCase() + name.slice(1)
-  return {
-    name,
-    methodName: method.name,
-    listenerSetterName: `set${capitalized}Listener`,
-    emitterName: `emit${capitalized}`,
-    payloadType: payload,
-  }
-}
-
 export interface EffectiveSpecMembers {
   properties: Property[]
   methods: Method[]
