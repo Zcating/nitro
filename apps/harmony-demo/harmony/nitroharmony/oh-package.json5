@@ -1,7 +1,7 @@
 {
   "modelVersion": "5.0.0",
   "name": "nitroharmony",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "description": "The HarmonyOS (OpenHarmony) bindings that Nitrogen generated.",
   "main": "index.ets",
   "author": "",

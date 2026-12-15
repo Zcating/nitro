@@ -20,6 +20,7 @@ const literalOptionsSchema = z.record(z.string(), literalValueSchema)
 const hybridClassPlatformsSchema = z.strictObject({
   apple: literalOptionsSchema.optional(),
   android: literalOptionsSchema.optional(),
+  harmony: literalOptionsSchema.optional(),
 })
 const hybridClassManifestSchema = z.strictObject({
   version: z.literal(HYBRID_CLASS_MANIFEST_VERSION, {
@@ -122,6 +123,9 @@ function getSortedPlatforms(platforms: DecoratorOptions): HybridClassPlatforms {
   }
   if (platforms.apple != null) {
     sortedPlatforms.apple = sortLiteralOptions(platforms.apple)
+  }
+  if (platforms.harmony != null) {
+    sortedPlatforms.harmony = sortLiteralOptions(platforms.harmony)
   }
   return sortedPlatforms
 }

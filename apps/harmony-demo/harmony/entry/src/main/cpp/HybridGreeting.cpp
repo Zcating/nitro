@@ -23,12 +23,14 @@ std::string HybridGreeting::greet(const std::string& name) {
                name.c_str(),
                gettid());
 
-  // Push the `greeting` event from a background thread.
-  // This makes sure that the thread-safe function that forwards the event to
-  // ArkTS actually works - the event is delivered on the ArkTS thread.
+  // Push the `greeting` callback from a background thread.
+  // This makes sure that the thread-safe function that forwards the callback
+  // to ArkTS actually works - the callback is delivered on the ArkTS thread.
   //
-  // Note: this captures `this` - the HybridObject has to outlive the event.
-  std::thread([this, name]() {
+  // Keeping a shared_ptr to this keeps the HybridObject alive until the
+  // background thread has delivered the callback.
+  auto self = shared_from_this();
+  std::thread([self, name]() {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     OH_LOG_Print(LOG_APP,
                  LOG_WARN,
@@ -36,10 +38,14 @@ std::string HybridGreeting::greet(const std::string& name) {
                  LOG_TAG,
                  "NITRO_HARMONY_EVENT_MARKER pushing greeting event from native tid=%{public}d",
                  gettid());
-    this->emitGreeting("Hello from C++, " + name + "!");
+    self->_listener.callAndForget("Hello from C++, " + name + "!");
   }).detach();
 
   return "Hello, " + name + "!";
+}
+
+void HybridGreeting::onGreeting(const ::margelo::nitro::harmony::Callback<void(const std::string&)>& listener) {
+  _listener = listener;
 }
 
 } // namespace margelo::nitro::harmonydemo::harmony

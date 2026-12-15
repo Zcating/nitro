@@ -7,52 +7,42 @@
 
 #pragma once
 
+#include "NitroHarmonyTypes.hpp"
+#include "HarmonyDemoTypes.hpp"
+
+#include <cstdint>
+#include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
-#include <utility>
+#include <tuple>
+#include <unordered_map>
+#include <variant>
 #include <vector>
+
+
 
 namespace margelo::nitro::harmonydemo::harmony {
 
+  using namespace ::margelo::nitro::harmony;
+
   /**
-   * An abstract base class for `Greeting`
-   * Inherit this class to create instances of `HybridGreeting` in C++.
+   * An abstract base class for `Greeting` on HarmonyOS.
    *
-   * Unlike the C++ HybridObjects of iOS and Android, this class does not use JSI -
-   * it is exposed to ArkTS through Node-API.
+   * Inherit this class in C++ to implement `HybridGreeting`. The generated
+   * Node-API glue exposes it to ArkTS without using JSI.
    */
-  class HybridGreetingSpec {
+  class HybridGreetingSpec : public virtual ::margelo::nitro::harmony::HybridObject {
   public:
     virtual ~HybridGreetingSpec() = default;
 
+    // Properties
+
+
     // Methods
-    /**
-     * `greet(name: string): string`
-     */
     virtual std::string greet(const std::string& name) = 0;
-
-    // Events
-    /**
-     * Registers the listener that receives `greeting` events.
-     * This is called by the generated Node-API glue - don't call this yourself.
-     */
-    void setGreetingListener(std::function<void(std::string)> listener) {
-      _greetingListener = std::move(listener);
-    }
-    
-    /**
-     * Emits a `greeting` event to the registered listener (if there is one).
-     * Call this from your implementation to push an event to ArkTS.
-     */
-    void emitGreeting(std::string payload) {
-      if (_greetingListener) {
-        _greetingListener(std::move(payload));
-      }
-    }
-
-  private:
-    std::function<void(std::string)> _greetingListener;
+    virtual void onGreeting(const Callback<void(const std::string& message)>& listener) = 0;
   };
 
 } // namespace margelo::nitro::harmonydemo::harmony

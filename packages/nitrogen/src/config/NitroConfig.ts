@@ -11,18 +11,26 @@ export class NitroConfig {
   private readonly config: NitroUserConfig
   private static singleton: NitroConfig | undefined
 
-  constructor(config: NitroUserConfig) {
+  constructor(config: NitroUserConfig, moduleDirectory?: string) {
     this.config = config
+    this.moduleDirectory = moduleDirectory
   }
+
+  private readonly moduleDirectory: string | undefined
 
   static get current(): NitroConfig {
     if (this.singleton == null) {
       console.log(chalk.reset(`🔧  Loading ${chalk.underline('nitro.json')} config...`))
       const defaultConfigPath = './nitro.json'
       const config = readUserConfig(defaultConfigPath)
-      this.singleton = new NitroConfig(config)
+      this.singleton = new NitroConfig(config, process.cwd())
     }
     return this.singleton
+  }
+
+  /** Returns the directory that contains this module's `nitro.json`, when known. */
+  getModuleDirectory(): string | undefined {
+    return this.moduleDirectory
   }
 
   /** Returns the package to import Nitro's JavaScript runtime from. */
@@ -68,6 +76,11 @@ export class NitroConfig {
       default:
         throw new Error(`Invalid language for getCxxNamespace: ${language}`)
     }
+  }
+
+  /** Whether this module enabled the config-driven HarmonyOS target. */
+  hasHarmonyConfig(): boolean {
+    return this.config.harmony != null
   }
 
   /**

@@ -3,12 +3,18 @@
   "version": "0.0.1",
   "private": true,
   "description": "A minimal HarmonyOS (OpenHarmony) demo app that shows how to use the Nitro `harmony` platform target.",
+  "imports": {
+    "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
   "scripts": {
     "generate": "nitrogen ./src --out ./nitrogen/generated --config ./nitro.json",
     "sync": "./scripts/sync-generated.sh",
     "build:hap": "./scripts/build-hap.sh",
     "build": "bun run generate && bun run sync && bun run build:hap",
     "run:device": "./scripts/run-on-device.sh"
+  },
+  "dependencies": {
+    "nitro-core": "*"
   },
   "devDependencies": {
     "nitrogen": "*"

@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "classes": {
+    "Greeting": {
+      "harmony": {
+        "implementation": {
+          "className": "HybridGreeting",
+          "include": "\"HybridGreeting.hpp\"",
+          "namespace": [
+            "harmony"
+          ]
+        },
+        "language": "c++"
+      }
+    }
+  }
+}

@@ -5,31 +5,51 @@
 // Copyright © Marc Rousavy @ Margelo
 //
 
-import { createHybridGreeting } from 'libnitroharmony.so'
+import { NativeHybridGreeting, createHybridGreeting } from 'libnitroharmony.so'
+
+class NitroHarmonyNativeHolder {
+  readonly native: Object;
+
+  constructor(native: Object) {
+    this.native = native;
+  }
+}
 
 /**
- * The listener that receives `greeting` events pushed from native code.
- */
-export type GreetingListener = (payload: string) => void
-
-/**
- * `Greeting` - a HybridObject that is implemented in C++ and exposed to
- * ArkTS through Node-API.
+ * `Greeting` - a HybridObject implemented in C++ and exposed to ArkTS
+ * through Node-API.
  */
 export class HybridGreeting {
-  private readonly native = createHybridGreeting()
+  private native: NativeHybridGreeting;
 
-  /**
-   * `greet(name: string): string`
-   */
-  greet(name: string): string {
-    return this.native.greet(name);
+  constructor()
+  constructor(holder: NitroHarmonyNativeHolder)
+  constructor(holder?: NitroHarmonyNativeHolder) {
+    if (holder instanceof NitroHarmonyNativeHolder) {
+      this.native = holder.native as NativeHybridGreeting;
+    } else {
+      this.native = createHybridGreeting();
+    }
   }
 
-  /**
-   * Registers a listener that receives `greeting` events pushed from native code.
-   */
-  onGreeting(listener: GreetingListener): void {
+  /** @internal */
+  static __wrap(native: Object): HybridGreeting {
+    return new HybridGreeting(new NitroHarmonyNativeHolder(native));
+  }
+
+  /** @internal */
+  __nitroNative(): Object {
+    return this.native;
+  }
+
+  /** `greet(name: string): string` */
+  greet(name: string): string {
+    const raw = this.native.greet(name);
+    return raw;
+  }
+
+  /** `onGreeting(listener: callback): void` */
+  onGreeting(listener: (message: string) => void): void {
     this.native.onGreeting(listener);
   }
 }

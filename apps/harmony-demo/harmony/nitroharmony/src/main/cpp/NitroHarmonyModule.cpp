@@ -9,14 +9,13 @@
 
 #include "HybridGreetingSpecNAPI.hpp"
 
-/**
- * Initializes the Node-API module that exposes all Nitro HybridObjects to ArkTS.
- */
 static napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor properties[] = {
     { "createHybridGreeting", nullptr, margelo::nitro::harmonydemo::harmony::createHybridGreeting, nullptr, nullptr, nullptr, napi_default_method, nullptr },
   };
-  napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
+  if (sizeof(properties) / sizeof(properties[0]) > 0) {
+    napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
+  }
   return exports;
 }
 

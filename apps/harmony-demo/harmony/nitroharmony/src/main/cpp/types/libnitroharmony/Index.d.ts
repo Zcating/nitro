@@ -5,15 +5,9 @@
 // Copyright © Marc Rousavy @ Margelo
 //
 
-/**
- * The native (Node-API) representation of the `Greeting` HybridObject.
- */
 export interface NativeHybridGreeting {
   greet(name: string): string;
-  onGreeting(listener: (payload: string) => void): void;
+  onGreeting(listener: (message: string) => void): void;
 }
 
-/**
- * Creates a new native `Greeting` HybridObject.
- */
 export function createHybridGreeting(): NativeHybridGreeting;

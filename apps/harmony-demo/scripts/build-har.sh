@@ -191,20 +191,12 @@ fi
   done
 } > "$HAR_MODULE_DIR/index.ets"
 
-cat > "$HAR_MODULE_DIR/oh-package.json5" <<EOF
-{
-  "modelVersion": "5.0.0",
-  "name": "$MODULE_NAME",
-  "version": "1.0.0",
-  "description": "The HarmonyOS (OpenHarmony) bindings that Nitrogen generated.",
-  "main": "index.ets",
-  "author": "",
-  "license": "MIT",
-  "devDependencies": {
-    "libnitroharmony.so": "file:./src/main/cpp/types/libnitroharmony"
-  }
-}
-EOF
+# The `.har` packaging metadata template that Nitrogen generated for this module.
+if [[ ! -f "$GENERATED_DIR/harmony/oh-package.json5" ]]; then
+  echo "❌ Nitrogen did not generate $GENERATED_DIR/harmony/oh-package.json5 - run 'bun run generate' first!" >&2
+  exit 1
+fi
+cp "$GENERATED_DIR/harmony/oh-package.json5" "$HAR_MODULE_DIR/oh-package.json5"
 
 cat > "$HAR_MODULE_DIR/build-profile.json5" <<EOF
 {

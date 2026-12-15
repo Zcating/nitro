@@ -6,117 +6,127 @@
 ///
 
 #include "HybridGreetingSpecNAPI.hpp"
-#include "HybridGreetingSpec.hpp"
 #include "NitroHarmony.hpp"
+#include "HarmonyDemoNapiConverters.hpp"
+
+
 #include "HybridGreeting.hpp"
 
 #include <memory>
-#include <string>
+#include <stdexcept>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace margelo::nitro::harmonydemo::harmony {
 
+using namespace ::margelo::nitro::harmony;
+
 namespace {
 
-/**
- * The JavaScript-facing state of a `Greeting` HybridObject.
- */
-struct HybridGreetingSpecState {
-  /** The native implementation of the HybridObject. */
-  std::shared_ptr<HybridGreetingSpec> hybrid;
-  std::shared_ptr<margelo::nitro::harmony::ThreadSafeFunction<std::string>> _greetingListener;
-};
 
-/**
- * Reads the state that is attached to the given JavaScript object.
- */
-HybridGreetingSpecState* getState(napi_env env, napi_value thisArg) {
-  void* data = nullptr;
-  if (napi_unwrap(env, thisArg, &data) != napi_ok || data == nullptr) {
-    margelo::nitro::harmony::throwNapiError(env, "This Greeting HybridObject is not initialized!");
+
+napi_value callMethod_0(napi_env env, napi_callback_info info) {
+  try {
+        napi_value undefined = undefinedToNapi(env);
+    size_t argc = 1;
+    napi_value args[1] = { undefined };
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {
+      throw conversionError("Failed to read arguments.");
+    }
+    napi_value value0 = 0 < argc ? args[0] : undefined;
+    std::string arg0 = NapiConverter<std::string>::fromNapi(env, value0);
+    auto self = unwrapHybrid<::margelo::nitro::harmonydemo::harmony::HybridGreetingSpec>(env, thisArg);
+        std::string result = self->greet(arg0);
+    return NapiConverter<std::string>::toNapi(env, result);
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error in Greeting.greet.");
     return nullptr;
   }
-  return static_cast<HybridGreetingSpecState*>(data);
 }
 
-  napi_value Greet(napi_env env, napi_callback_info info) {
+napi_value callMethod_1(napi_env env, napi_callback_info info) {
+  try {
+        napi_value undefined = undefinedToNapi(env);
     size_t argc = 1;
-    napi_value args[1] = { nullptr };
+    napi_value args[1] = { undefined };
     napi_value thisArg = nullptr;
-    napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr);
-  
-    HybridGreetingSpecState* state = getState(env, thisArg);
-    if (state == nullptr) {
-      return nullptr;
+    if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {
+      throw conversionError("Failed to read arguments.");
     }
-    if (argc < 1) {
-      margelo::nitro::harmony::throwNapiError(env, "greet() expects 1 argument(s)!");
-      return nullptr;
-    }
-  
-    std::string name = margelo::nitro::harmony::stringFromNapi(env, args[0]);
-    std::string result = state->hybrid->greet(name);
-    return margelo::nitro::harmony::stringToNapi(env, result);
+    napi_value value0 = 0 < argc ? args[0] : undefined;
+    Callback<void(const std::string& message)> arg0 = NapiConverter<Callback<void(const std::string& message)>>::fromNapi(env, value0);
+    auto self = unwrapHybrid<::margelo::nitro::harmonydemo::harmony::HybridGreetingSpec>(env, thisArg);
+        self->onGreeting(arg0);
+    return undefinedToNapi(env);
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error in Greeting.onGreeting.");
+    return nullptr;
   }
+}
 
-  napi_value GreetingListener(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value args[1] = { nullptr };
-    napi_value thisArg = nullptr;
-    napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr);
-  
-    HybridGreetingSpecState* state = getState(env, thisArg);
-    if (state == nullptr) {
-      return nullptr;
-    }
-    if (argc < 1) {
-      margelo::nitro::harmony::throwNapiError(env, "onGreeting() expects 1 argument (the listener)!");
-      return nullptr;
-    }
-    napi_valuetype listenerType = napi_undefined;
-    napi_typeof(env, args[0], &listenerType);
-    if (listenerType != napi_function) {
-      margelo::nitro::harmony::throwNapiError(env, "onGreeting() expects a function as its first argument!");
-      return nullptr;
-    }
-  
-    auto listener = margelo::nitro::harmony::ThreadSafeFunction<std::string>::create(env, args[0], "Greeting.greeting");
-    if (listener == nullptr) {
-      return nullptr;
-    }
-    state->_greetingListener = listener;
-    state->hybrid->setGreetingListener([listener](std::string payload) {
-      listener->call(std::move(payload));
-    });
-  
-    return margelo::nitro::harmony::undefinedToNapi(env);
-  }
+
 
 } // namespace
 
-napi_value createHybridGreeting(napi_env env, napi_callback_info info) {
-  auto state = std::make_unique<HybridGreetingSpecState>();
-  state->hybrid = std::make_shared<HybridGreeting>();
-
+napi_value wrapHybridGreeting(napi_env env, const std::shared_ptr<HybridGreetingSpec>& value) {
+  if (value == nullptr) {
+    throw conversionError("Cannot wrap a null Greeting HybridObject.");
+  }
   napi_value result = nullptr;
-  napi_create_object(env, &result);
-
+  if (napi_create_object(env, &result) != napi_ok) {
+    throw conversionError("Failed to create Greeting object.");
+  }
   napi_property_descriptor properties[] = {
-    { "greet", nullptr, Greet, nullptr, nullptr, nullptr, napi_default_method, nullptr },
-    { "onGreeting", nullptr, GreetingListener, nullptr, nullptr, nullptr, napi_default_method, nullptr },
+    { "greet", nullptr, callMethod_0, nullptr, nullptr, nullptr, napi_default_method, nullptr },
+    { "onGreeting", nullptr, callMethod_1, nullptr, nullptr, nullptr, napi_default_method, nullptr },
   };
-  napi_define_properties(env, result, sizeof(properties) / sizeof(properties[0]), properties);
-
-  napi_status status = napi_wrap(env, result, state.get(), [](napi_env, void* data, void*) {
-    delete static_cast<HybridGreetingSpecState*>(data);
+  if (napi_define_properties(env, result, sizeof(properties) / sizeof(properties[0]), properties) != napi_ok) {
+    throw conversionError("Failed to define Greeting properties.");
+  }
+  setNapiProperty(env, result, "__nitroType", stringToNapi(env, "Greeting"));
+  auto* holder = new HybridObjectHandle<HybridGreetingSpec>(value);
+  napi_status status = napi_wrap(env, result, holder, [](napi_env, void* data, void*) {
+    delete static_cast<HybridObjectHandle<HybridGreetingSpec>*>(data);
   }, nullptr, nullptr);
   if (status != napi_ok) {
-    margelo::nitro::harmony::throwNapiError(env, "Failed to create the Greeting HybridObject!");
-    return nullptr;
+    delete holder;
+    throw conversionError("Failed to wrap Greeting object.");
   }
-  state.release();
-
   return result;
 }
+
+napi_value createHybridGreeting(napi_env env, napi_callback_info info) {
+  try {
+        napi_value undefined = undefinedToNapi(env);
+    size_t argc = 0;
+    napi_value args[1] = { undefined };
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {
+      throw conversionError("Failed to read arguments.");
+    }
+    auto instance = std::make_shared<::margelo::nitro::harmonydemo::harmony::HybridGreeting>();
+    return wrapHybridGreeting(env, instance);
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error constructing Greeting.");
+    return nullptr;
+  }
+}
+
+
+
+
+
+
 
 } // namespace margelo::nitro::harmonydemo::harmony

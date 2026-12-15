@@ -8,13 +8,29 @@
 #pragma once
 
 #include "napi/native_api.h"
+#include "HybridGreetingSpec.hpp"
+#include "NitroHarmony.hpp"
 
 namespace margelo::nitro::harmonydemo::harmony {
 
-  /**
-   * Creates a new `Greeting` HybridObject and exposes it to ArkTS.
-   * This is called by the generated Node-API module.
-   */
+  napi_value wrapHybridGreeting(napi_env env, const std::shared_ptr<HybridGreetingSpec>& value);
   napi_value createHybridGreeting(napi_env env, napi_callback_info info);
 
 } // namespace margelo::nitro::harmonydemo::harmony
+
+namespace margelo::nitro::harmony {
+
+  template <>
+  struct NapiConverter<std::shared_ptr<::margelo::nitro::harmonydemo::harmony::HybridGreetingSpec>> {
+    using T = std::shared_ptr<::margelo::nitro::harmonydemo::harmony::HybridGreetingSpec>;
+
+    static T fromNapi(napi_env env, napi_value value) {
+      return unwrapHybrid<::margelo::nitro::harmonydemo::harmony::HybridGreetingSpec>(env, value);
+    }
+
+    static napi_value toNapi(napi_env env, const T& value) {
+      return ::margelo::nitro::harmonydemo::harmony::wrapHybridGreeting(env, value);
+    }
+  };
+
+} // namespace margelo::nitro::harmony

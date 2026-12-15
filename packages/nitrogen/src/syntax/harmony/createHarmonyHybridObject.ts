@@ -1,543 +1,1300 @@
-import type { SourceFile } from '../SourceFile.js'
+import type { SourceFile, SourceImport } from '../SourceFile.js'
 import type { HybridObjectSpec } from '../HybridObjectSpec.js'
+import type { Method } from '../Method.js'
+import type { Parameter } from '../Parameter.js'
+import type { Property } from '../Property.js'
+import type { StaticMethod } from '../StaticMethod.js'
+import type { StaticProperty } from '../StaticProperty.js'
 import { createFileMetadataString } from '../helpers.js'
 import { getHybridObjectName } from '../getHybridObjectName.js'
-import type { Method } from '../Method.js'
-import { NitroConfig } from '../../config/NitroConfig.js'
+import { getImportCode } from '../getImportCode.js'
 import {
-  assertHarmonySupported,
-  getEtsType,
-  getHarmonyEvent,
-  getNapiConversion,
-  HARMONY_NAMESPACE,
-  type HarmonyEvent,
+  collectHarmonyReferencedTypes,
+  getArkTsType,
+  getEffectiveMembers,
+  getHarmonyConvertersHeaderName,
+  getHarmonyNamespace,
+  getHarmonyNativeDtsType,
+  getHarmonyValueHeaderName,
+  getHarmonyCppParameterDeclaration,
+  getHarmonyCppType,
+  getHarmonyCppValueType,
+  unwrapType,
+  type ArkTsImportContext,
 } from './HarmonyTypes.js'
+import { OptionalType } from '../types/OptionalType.js'
+import { HybridObjectType } from '../types/HybridObjectType.js'
+import { ArrayType } from '../types/ArrayType.js'
+import { CallbackType } from '../types/CallbackType.js'
+import { PromiseType } from '../types/PromiseType.js'
+import { VariantType } from '../types/VariantType.js'
+import { StructType } from '../types/StructType.js'
+import { EnumType } from '../types/EnumType.js'
+import { RecordType } from '../types/RecordType.js'
+import { ArrayBufferType } from '../types/ArrayBufferType.js'
+import { ErrorType } from '../types/ErrorType.js'
+import { TupleType } from '../types/TupleType.js'
+import { quoteArkTsTypeIfNeeded } from './HarmonyTypes.js'
+import type { Type } from '../types/Type.js'
+import type { NitroConfig } from '../../config/NitroConfig.js'
 
-/**
- * Indents every single line of the given block (including the first one).
- */
 function indentBlock(block: string, indentation: string): string {
   return block
     .split('\n')
-    .map((line) => indentation + line)
+    .map((line) => (line.length > 0 ? `${indentation}${line}` : line))
     .join('\n')
 }
 
-/**
- * The C++ type of an event payload.
- */
-function getPayloadCppType(event: HarmonyEvent): string {
-  return getNapiConversion(event.payloadType).cppType
+function getSpecClassName(spec: HybridObjectSpec): string {
+  return getHybridObjectName(spec.name).HybridTSpec
 }
 
-/**
- * Creates the C++ spec class of a HybridObject for the HarmonyOS platform.
- *
- * This class is JSI-free - it only describes the API of the HybridObject and
- * is exposed to ArkTS through Node-API.
- */
+function getFullyQualifiedSpecClassName(spec: HybridObjectSpec): string {
+  return `::${getHarmonyNamespace(spec.config)}::${getSpecClassName(spec)}`
+}
+
+interface CppImplementation {
+  className: string
+  namespace: string[]
+  include: SourceImport
+}
+
+function getCppImplementation(spec: HybridObjectSpec): CppImplementation | undefined {
+  const implementation = spec.implementation
+  if (implementation == null) return undefined
+  if (!('include' in implementation) || !('namespace' in implementation)) {
+    throw new Error(`${spec.name}: A HarmonyOS implementation must be implemented in C++.`)
+  }
+  return implementation
+}
+
+function getImplementationClassName(spec: HybridObjectSpec): string | undefined {
+  const implementation = getCppImplementation(spec)
+  if (implementation == null) return undefined
+  return `::${[...implementation.namespace, implementation.className].join('::')}`
+}
+
 function createHarmonySpecHeader(spec: HybridObjectSpec): SourceFile {
   const name = getHybridObjectName(spec.name)
-  const namespace = spec.config.getCxxNamespace('c++', 'harmony')
-
-  const methods: string[] = []
-  const events: string[] = []
-  const members: string[] = []
-
-  for (const method of spec.methods) {
-    const event = getHarmonyEvent(method)
-    if (event != null) {
-      const payloadType = getPayloadCppType(event)
-      events.push(
-        `
-/**
- * Registers the listener that receives \`${event.name}\` events.
- * This is called by the generated Node-API glue - don't call this yourself.
- */
-void ${event.listenerSetterName}(std::function<void(${payloadType})> listener) {
-  _${event.name}Listener = std::move(listener);
-}
-
-/**
- * Emits a \`${event.name}\` event to the registered listener (if there is one).
- * Call this from your implementation to push an event to ArkTS.
- */
-void ${event.emitterName}(${payloadType} payload) {
-  if (_${event.name}Listener) {
-    _${event.name}Listener(std::move(payload));
-  }
-}
-      `.trim()
-      )
-      members.push(
-        `std::function<void(${payloadType})> _${event.name}Listener;`
-      )
-      continue
-    }
-
-    assertHarmonySupported(
-      method.returnType,
-      `Method "${spec.name}.${method.name}"`
-    )
-    for (const parameter of method.parameters) {
-      assertHarmonySupported(
-        parameter.type,
-        `Parameter "${spec.name}.${method.name}.${parameter.name}"`
-      )
-    }
-    methods.push(
-      `
-/**
- * \`${method.jsSignature}\`
- */
-${method.getCode('c++', { virtual: true })}
-    `.trim()
-    )
-  }
+  const namespace = getHarmonyNamespace(spec.config)
+  const referenced = collectHarmonyReferencedTypes([spec], spec.config, 'own')
 
   const includes = [
-    '#include <functional>',
-    '#include <memory>',
-    '#include <string>',
-    '#include <utility>',
-    '#include <vector>',
+    '#include "NitroHarmonyTypes.hpp"',
+    `#include "${getHarmonyValueHeaderName(spec.config)}"`,
+    ...spec.baseTypes.map((base) => `#include "${getHybridObjectName(base.name).HybridTSpec}.hpp"`),
+    ...referenced.externalConfigs.map((config) => `#include "${getHarmonyValueHeaderName(config)}"`),
   ]
+  const uniqueIncludes = [...new Set(includes)]
 
-  return {
-    content: `
+  const forwardDeclarations = [
+    ...new Set(
+      referenced.hybridObjects.map(
+        (type) => `${getHarmonyNamespace(type.sourceConfig)}::${getHybridObjectName(type.hybridObjectName).HybridTSpec}`
+      )
+    ),
+  ].map((qualifiedName) => {
+    const lastSeparator = qualifiedName.lastIndexOf('::')
+    const container = qualifiedName.slice(0, lastSeparator)
+    const className = qualifiedName.slice(lastSeparator + 2)
+    return `namespace ${container} { class ${className}; }`
+  })
+
+  const properties = spec.properties.map((property) => {
+    const returnType = getHarmonyCppType(property.type, spec.config, 'return')
+    const lines = [`virtual ${returnType} ${property.getGetterName('other')}() = 0;`]
+    if (!property.isReadonly) {
+      const parameterType = getHarmonyCppType(property.type, spec.config, 'parameter')
+      lines.push(`virtual void ${property.getSetterName('other')}(${parameterType} ${property.name}) = 0;`)
+    }
+    return lines.join('\n')
+  })
+  const methods = spec.methods.map((method) => {
+    const returnType = getHarmonyCppType(method.returnType, spec.config, 'return')
+    const parameters = method.parameters.map((parameter) => getHarmonyCppParameterDeclaration(parameter.type, spec.config))
+    return `virtual ${returnType} ${method.name}(${parameters.join(', ')}) = 0;`
+  })
+
+  const baseClasses: string[] = []
+  if (spec.baseTypes.length > 0) {
+    for (const base of spec.baseTypes) {
+      baseClasses.push(`public virtual ::${getHarmonyNamespace(base.config)}::${getHybridObjectName(base.name).HybridTSpec}`)
+    }
+  } else {
+    baseClasses.push('public virtual ::margelo::nitro::harmony::HybridObject')
+  }
+
+  const content = `
 ${createFileMetadataString(`${name.HybridTSpec}.hpp`)}
 
 #pragma once
 
-${includes.join('\n')}
+${uniqueIncludes.join('\n')}
+
+#include <cstdint>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <variant>
+#include <vector>
+
+${forwardDeclarations.join('\n')}
 
 namespace ${namespace} {
 
+  using namespace ::margelo::nitro::harmony;
+
   /**
-   * An abstract base class for \`${spec.name}\`
-   * Inherit this class to create instances of \`${name.HybridT}\` in C++.
+   * An abstract base class for \`${spec.name}\` on HarmonyOS.
    *
-   * Unlike the C++ HybridObjects of iOS and Android, this class does not use JSI -
-   * it is exposed to ArkTS through Node-API.
+   * Inherit this class in C++ to implement \`${name.HybridT}\`. The generated
+   * Node-API glue exposes it to ArkTS without using JSI.
    */
-  class ${name.HybridTSpec} {
+  class ${name.HybridTSpec} : ${baseClasses.join(', ')} {
   public:
     virtual ~${name.HybridTSpec}() = default;
 
+    // Properties
+${indentBlock(properties.join('\n'), '    ')}
+
     // Methods
-${indentBlock(methods.join('\n\n'), '    ')}
-
-    // Events
-${indentBlock(events.join('\n\n'), '    ')}
-
-  private:
-${indentBlock(members.join('\n'), '    ')}
+${indentBlock(methods.join('\n'), '    ')}
   };
 
 } // namespace ${namespace}
-    `,
-    language: 'c++',
+`.trim()
+
+  return {
+    content,
     name: `${name.HybridTSpec}.hpp`,
+    language: 'c++',
     platform: 'harmony',
     subdirectory: [],
   }
 }
 
-/**
- * Creates the Node-API glue that exposes a HybridObject to ArkTS.
- */
-function createHarmonyNapiFiles(
-  spec: HybridObjectSpec,
-  implementationClassName: string
-): SourceFile[] {
-  const name = getHybridObjectName(spec.name)
-  const namespace = spec.config.getCxxNamespace('c++', 'harmony')
+export interface StaticPropertyMetadata {
+  property: StaticProperty
+  index: number
+  getterName: string
+  setterName: string | undefined
+  getterFunction: string
+  setterFunction: string | undefined
+}
 
-  const methods: Method[] = []
-  const events: HarmonyEvent[] = []
-  for (const method of spec.methods) {
-    const event = getHarmonyEvent(method)
-    if (event != null) {
-      events.push(event)
-    } else {
-      methods.push(method)
+export function getStaticPropertyMetadata(spec: HybridObjectSpec): StaticPropertyMetadata[] {
+  return spec.staticProperties.map((property, index) => {
+    const getterName = property.getGetterName('other')
+    const setterName = property.isReadonly ? undefined : property.getSetterName('other')
+    return {
+      property,
+      index,
+      getterName,
+      setterName,
+      getterFunction: `static_${spec.name}_get_${property.name}`,
+      setterFunction: setterName == null ? undefined : `static_${spec.name}_set_${property.name}`,
     }
-  }
+  })
+}
 
-  // The state that is attached to the JavaScript object.
-  const listenerMembers = events.map(
-    (event) =>
-      `std::shared_ptr<${HARMONY_NAMESPACE}::ThreadSafeFunction<${getPayloadCppType(
-        event
-      )}>> _${event.name}Listener;`
+export function getStaticMethodFunctionName(spec: HybridObjectSpec, method: StaticMethod): string {
+  return `static_${spec.name}_${method.name}`
+}
+
+function createHarmonyNapiHeader(spec: HybridObjectSpec): SourceFile {
+  const name = getHybridObjectName(spec.name)
+  const namespace = getHarmonyNamespace(spec.config)
+  const staticMethods = spec.staticMethods.map(
+    (method) => `  napi_value ${getStaticMethodFunctionName(spec, method)}(napi_env env, napi_callback_info info);`
   )
+  const staticPropertyGetters = getStaticPropertyMetadata(spec).flatMap((metadata) => {
+    const lines = [`  napi_value ${metadata.getterFunction}(napi_env env, napi_callback_info info);`]
+    if (metadata.setterFunction != null) {
+      lines.push(`  napi_value ${metadata.setterFunction}(napi_env env, napi_callback_info info);`)
+    }
+    return lines
+  })
 
-  // The NAPI callbacks for all regular methods.
-  const methodCallbacks: string[] = []
-  const propertyDescriptors: string[] = []
-  for (const method of methods) {
-    const returnConversion =
-      method.returnType.kind === 'void'
-        ? null
-        : getNapiConversion(method.returnType)
+  const declarations = [
+    `  napi_value wrap${name.HybridT}(napi_env env, const std::shared_ptr<${name.HybridTSpec}>& value);`,
+    spec.constructor != null ? `  napi_value create${name.HybridT}(napi_env env, napi_callback_info info);` : undefined,
+    ...staticMethods,
+    ...staticPropertyGetters,
+  ].filter((line): line is string => line != null)
 
-    const parameterConversions = method.parameters.map((parameter) =>
-      getNapiConversion(parameter.type)
-    )
-
-    // Note: `napi_get_cb_info` does not include `this` in the argument list -
-    // it is passed separately via `thisArg`.
-    const argumentCount = method.parameters.length
-    const argumentNames = method.parameters.map((_, index) => `args[${index}]`)
-    const parameterNames = method.parameters.map((p) => p.name)
-
-    const callbackName = `${method.name[0]!.toUpperCase()}${method.name.slice(1)}`
-
-    methodCallbacks.push(
-      `
-napi_value ${callbackName}(napi_env env, napi_callback_info info) {
-  size_t argc = ${argumentCount};
-  napi_value args[${Math.max(argumentCount, 1)}] = { ${method.parameters
-    .map(() => 'nullptr')
-    .join(', ')} };
-  napi_value thisArg = nullptr;
-  napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr);
-
-  ${name.HybridTSpec}State* state = getState(env, thisArg);
-  if (state == nullptr) {
-    return nullptr;
-  }
-  if (argc < ${argumentCount}) {
-    ${HARMONY_NAMESPACE}::throwNapiError(env, "${method.name}() expects ${method.parameters.length} argument(s)!");
-    return nullptr;
-  }
-
-${indentBlock(
-  method.parameters
-    .map(
-      (_parameter, index) =>
-        `${parameterConversions[index]!.cppType} ${parameterNames[index]} = ${parameterConversions[
-          index
-        ]!.fromNapi(argumentNames[index]!)};`
-    )
-    .join('\n'),
-  '  '
-)}
-  ${returnConversion == null ? '' : `${returnConversion.cppType} result = `}state->hybrid->${method.name}(${parameterNames.join(', ')});
-  ${returnConversion == null ? `return ${HARMONY_NAMESPACE}::undefinedToNapi(env);` : `return ${returnConversion.toNapi('result')};`}
-}
-    `.trim()
-    )
-
-    propertyDescriptors.push(
-      `    { "${method.name}", nullptr, ${callbackName}, nullptr, nullptr, nullptr, napi_default_method, nullptr },`
-    )
-  }
-
-  // The NAPI callbacks for all events.
-  const eventCallbacks: string[] = []
-  for (const event of events) {
-    const callbackName = `${event.name[0]!.toUpperCase()}${event.name.slice(1)}Listener`
-    const payloadType = getPayloadCppType(event)
-
-    eventCallbacks.push(
-      `
-napi_value ${callbackName}(napi_env env, napi_callback_info info) {
-  size_t argc = 1;
-  napi_value args[1] = { nullptr };
-  napi_value thisArg = nullptr;
-  napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr);
-
-  ${name.HybridTSpec}State* state = getState(env, thisArg);
-  if (state == nullptr) {
-    return nullptr;
-  }
-  if (argc < 1) {
-    ${HARMONY_NAMESPACE}::throwNapiError(env, "${event.methodName}() expects 1 argument (the listener)!");
-    return nullptr;
-  }
-  napi_valuetype listenerType = napi_undefined;
-  napi_typeof(env, args[0], &listenerType);
-  if (listenerType != napi_function) {
-    ${HARMONY_NAMESPACE}::throwNapiError(env, "${event.methodName}() expects a function as its first argument!");
-    return nullptr;
-  }
-
-  auto listener = ${HARMONY_NAMESPACE}::ThreadSafeFunction<${payloadType}>::create(env, args[0], "${spec.name}.${event.name}");
-  if (listener == nullptr) {
-    return nullptr;
-  }
-  state->_${event.name}Listener = listener;
-  state->hybrid->${event.listenerSetterName}([listener](${payloadType} payload) {
-    listener->call(std::move(payload));
-  });
-
-  return ${HARMONY_NAMESPACE}::undefinedToNapi(env);
-}
-    `.trim()
-    )
-
-    propertyDescriptors.push(
-      `    { "${event.methodName}", nullptr, ${callbackName}, nullptr, nullptr, nullptr, napi_default_method, nullptr },`
-    )
-  }
-
-  const headerCode = `
+  const content = `
 ${createFileMetadataString(`${name.HybridTSpec}NAPI.hpp`)}
 
 #pragma once
 
 #include "napi/native_api.h"
+#include "${name.HybridTSpec}.hpp"
+#include "NitroHarmony.hpp"
 
 namespace ${namespace} {
 
-  /**
-   * Creates a new \`${spec.name}\` HybridObject and exposes it to ArkTS.
-   * This is called by the generated Node-API module.
-   */
-  napi_value create${name.HybridT}(napi_env env, napi_callback_info info);
+${declarations.join('\n')}
 
 } // namespace ${namespace}
-  `
 
-  const cppCode = `
+namespace margelo::nitro::harmony {
+
+  template <>
+  struct NapiConverter<std::shared_ptr<::${namespace}::${name.HybridTSpec}>> {
+    using T = std::shared_ptr<::${namespace}::${name.HybridTSpec}>;
+
+    static T fromNapi(napi_env env, napi_value value) {
+      return unwrapHybrid<::${namespace}::${name.HybridTSpec}>(env, value);
+    }
+
+    static napi_value toNapi(napi_env env, const T& value) {
+      return ::${namespace}::wrap${name.HybridT}(env, value);
+    }
+  };
+
+} // namespace margelo::nitro::harmony
+`.trim()
+
+  return {
+    content,
+    name: `${name.HybridTSpec}NAPI.hpp`,
+    language: 'c++',
+    platform: 'harmony',
+    subdirectory: [],
+  }
+}
+
+function createArgumentPreamble(parameters: Parameter[], config: NitroConfig): { lines: string; names: string[] } {
+  const names: string[] = []
+  const lines: string[] = []
+  const count = parameters.length
+  lines.push('napi_value undefined = undefinedToNapi(env);')
+  lines.push(`size_t argc = ${count};`)
+  lines.push(`napi_value args[${Math.max(count, 1)}] = { ${Array.from({ length: Math.max(count, 1) }, () => 'undefined').join(', ')} };`)
+  lines.push('napi_value thisArg = nullptr;')
+  lines.push('if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {')
+  lines.push('  throw conversionError("Failed to read arguments.");')
+  lines.push('}')
+  parameters.forEach((parameter, index) => {
+    const variable = `arg${index}`
+    const type = getHarmonyCppValueType(parameter.type, config)
+    lines.push(`napi_value value${index} = ${index} < argc ? args[${index}] : undefined;`)
+    lines.push(`${type} ${variable} = NapiConverter<${type}>::fromNapi(env, value${index});`)
+    names.push(variable)
+  })
+  return { lines: lines.join('\n'), names }
+}
+
+function callConversion(type: Type, config: NitroConfig, expression: string): string {
+  const bare = getHarmonyCppValueType(type, config)
+  return `NapiConverter<${bare}>::toNapi(env, ${expression})`
+}
+
+function createInstanceMethodCallback(spec: HybridObjectSpec, method: Method, index: number, specClass: string): string {
+  const { lines: preamble, names } = createArgumentPreamble(method.parameters, spec.config)
+  const call = `self->${method.name}(${names.join(', ')})`
+  let callLines: string
+  if (unwrapType(method.returnType).kind === 'void') {
+    callLines = `${call};\nreturn undefinedToNapi(env);`
+  } else {
+    const returnType = getHarmonyCppValueType(method.returnType, spec.config)
+    callLines = `${returnType} result = ${call};\nreturn ${callConversion(method.returnType, spec.config, 'result')};`
+  }
+  return `
+napi_value callMethod_${index}(napi_env env, napi_callback_info info) {
+  try {
+    ${indentBlock(preamble, '    ')}
+    auto self = unwrapHybrid<${specClass}>(env, thisArg);
+    ${indentBlock(callLines, '    ')}
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error in ${spec.name}.${method.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+}
+
+function createInstancePropertyCallbacks(
+  spec: HybridObjectSpec,
+  property: Property,
+  index: number,
+  specClass: string
+): { getter: string; setter: string | undefined } {
+  const getterName = property.getGetterName('other')
+  const getterType = getHarmonyCppValueType(property.type, spec.config)
+  const getter = `
+napi_value getProperty_${index}(napi_env env, napi_callback_info info) {
+  try {
+    napi_value undefined = undefinedToNapi(env);
+    size_t argc = 0;
+    napi_value args[1] = { undefined };
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {
+      throw conversionError("Failed to read arguments.");
+    }
+    auto self = unwrapHybrid<${specClass}>(env, thisArg);
+    ${getterType} result = self->${getterName}();
+    return ${callConversion(property.type, spec.config, 'result')};
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error reading ${spec.name}.${property.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+
+  if (property.isReadonly) {
+    return { getter, setter: undefined }
+  }
+  const setterName = property.getSetterName('other')
+  const parameterType = getHarmonyCppValueType(property.type, spec.config)
+  const setter = `
+napi_value setProperty_${index}(napi_env env, napi_callback_info info) {
+  try {
+    napi_value undefined = undefinedToNapi(env);
+    size_t argc = 1;
+    napi_value args[1] = { undefined };
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {
+      throw conversionError("Failed to read arguments.");
+    }
+    auto self = unwrapHybrid<${specClass}>(env, thisArg);
+    ${parameterType} value = NapiConverter<${parameterType}>::fromNapi(env, argc > 0 ? args[0] : undefined);
+    self->${setterName}(value);
+    return undefinedToNapi(env);
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error writing ${spec.name}.${property.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+  return { getter, setter }
+}
+
+function createStaticMethodCallback(spec: HybridObjectSpec, method: StaticMethod): string {
+  const implementation = getImplementationClassName(spec)
+  if (implementation == null) {
+    throw new Error(`${spec.name}: Static methods require a concrete HarmonyOS implementation.`)
+  }
+  const { lines: preamble, names } = createArgumentPreamble(method.parameters, spec.config)
+  const call = `${implementation}::${method.name}(${names.join(', ')})`
+  let callLines: string
+  if (unwrapType(method.returnType).kind === 'void') {
+    callLines = `${call};\nreturn undefinedToNapi(env);`
+  } else {
+    const returnType = getHarmonyCppValueType(method.returnType, spec.config)
+    callLines = `${returnType} result = ${call};\nreturn ${callConversion(method.returnType, spec.config, 'result')};`
+  }
+  return `
+napi_value ${getStaticMethodFunctionName(spec, method)}(napi_env env, napi_callback_info info) {
+  try {
+    ${indentBlock(preamble, '    ')}
+    ${indentBlock(callLines, '    ')}
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error in ${spec.name}.${method.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+}
+
+function createStaticPropertyHelpers(
+  spec: HybridObjectSpec,
+  metadata: StaticPropertyMetadata
+): { helperStructs: string; getter: string; setter: string | undefined } {
+  const implementation = getImplementationClassName(spec)
+  if (implementation == null) {
+    throw new Error(`${spec.name}: Static properties require a concrete HarmonyOS implementation.`)
+  }
+  const propertyType = getHarmonyCppValueType(metadata.property.type, spec.config)
+  const valueType = unwrapType(metadata.property.type)
+  const getterBase = `StaticProperty${metadata.index}Getter`
+  const setterBase = `StaticProperty${metadata.index}Setter`
+  const helperLines: string[] = [
+    'template <typename Impl, typename = void>',
+    `struct ${getterBase} {`,
+    `  static auto get() { return Impl::${metadata.property.name}; }`,
+    '};',
+    'template <typename Impl>',
+    `struct ${getterBase}<Impl, std::void_t<decltype(Impl::${metadata.getterName}())>> {`,
+    `  static auto get() { return Impl::${metadata.getterName}(); }`,
+    '};',
+  ]
+  if (valueType instanceof EnumType && valueType.jsType === 'union') {
+    helperLines.push(
+      'template <typename RawType>',
+      `${propertyType} staticProperty${metadata.index}FromRaw(const RawType& raw) {`,
+      '  if constexpr (std::is_enum_v<RawType> || std::is_arithmetic_v<RawType>) {',
+      `    return static_cast<${propertyType}>(raw);`,
+      '  } else {',
+      `    return ${valueType.enumName}FromString(std::string(raw));`,
+      '  }',
+      '}'
+    )
+  }
+  if (metadata.setterName != null) {
+    helperLines.push(
+      'template <typename Impl, typename = void>',
+      `struct ${setterBase} {`,
+      `  static void set(const ${propertyType}& value) { Impl::${metadata.property.name} = value; }`,
+      '};',
+      'template <typename Impl>',
+      `struct ${setterBase}<Impl, std::void_t<decltype(Impl::${metadata.setterName}(std::declval<${propertyType}>()))>> {`,
+      `  static void set(const ${propertyType}& value) { Impl::${metadata.setterName}(value); }`,
+      '};'
+    )
+  }
+  let resultCode: string
+  if (valueType instanceof EnumType) {
+    if (valueType.jsType === 'union') {
+      resultCode = `auto raw = ${getterBase}<${implementation}>::get();
+    ${propertyType} result = staticProperty${metadata.index}FromRaw(raw);`
+    } else {
+      resultCode = `auto raw = ${getterBase}<${implementation}>::get();
+    ${propertyType} result = static_cast<${propertyType}>(raw);`
+    }
+  } else {
+    resultCode = `auto raw = ${getterBase}<${implementation}>::get();
+    ${propertyType} result(raw);`
+  }
+  const getter = `
+napi_value ${metadata.getterFunction}(napi_env env, napi_callback_info info) {
+  try {
+    ${indentBlock(resultCode, '    ')}
+    return ${callConversion(metadata.property.type, spec.config, 'result')};
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error reading static property ${spec.name}.${metadata.property.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+  let setter: string | undefined
+  if (metadata.setterName != null && metadata.setterFunction != null) {
+    setter = `
+napi_value ${metadata.setterFunction}(napi_env env, napi_callback_info info) {
+  try {
+    napi_value undefined = undefinedToNapi(env);
+    size_t argc = 1;
+    napi_value args[1] = { undefined };
+    napi_value thisArg = nullptr;
+    if (napi_get_cb_info(env, info, &argc, args, &thisArg, nullptr) != napi_ok) {
+      throw conversionError("Failed to read arguments.");
+    }
+    ${propertyType} value = NapiConverter<${propertyType}>::fromNapi(env, argc > 0 ? args[0] : undefined);
+    ${setterBase}<${implementation}>::set(value);
+    return undefinedToNapi(env);
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error writing static property ${spec.name}.${metadata.property.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+  }
+  return { helperStructs: helperLines.join('\n'), getter, setter }
+}
+
+function createHarmonyNapiCpp(spec: HybridObjectSpec): SourceFile {
+  const name = getHybridObjectName(spec.name)
+  const namespace = getHarmonyNamespace(spec.config)
+  const specClass = getFullyQualifiedSpecClassName(spec)
+  const members = getEffectiveMembers(spec)
+  const referenced = collectHarmonyReferencedTypes([spec], spec.config, 'effective')
+
+  const ownModuleKey = spec.config.getCxxNamespace('c++')
+  const externalConverters = referenced.externalConfigs
+    .filter((config) => config.getCxxNamespace('c++') !== ownModuleKey)
+    .map((config) => `#include "${getHarmonyConvertersHeaderName(config)}"`)
+  const hybridIncludes = referenced.hybridObjects
+    .filter((type) => !(type.hybridObjectName === spec.name && type.sourceConfig.getCxxNamespace('c++') === ownModuleKey))
+    .map((type) => `#include "${getHybridObjectName(type.hybridObjectName).HybridTSpec}NAPI.hpp"`)
+  const implementation = getCppImplementation(spec)
+  const implementationInclude = implementation == null ? undefined : getImportCode(implementation.include, 'implementation')
+
+  const methodCallbacks = members.methods.map((method, index) => createInstanceMethodCallback(spec, method, index, specClass))
+  const propertyCallbacks = members.properties.map((property, index) => createInstancePropertyCallbacks(spec, property, index, specClass))
+  const descriptors: string[] = []
+  members.methods.forEach((method, index) => {
+    descriptors.push(`    { "${method.name}", nullptr, callMethod_${index}, nullptr, nullptr, nullptr, napi_default_method, nullptr },`)
+  })
+  members.properties.forEach((property, index) => {
+    const setter = property.isReadonly ? 'nullptr' : `setProperty_${index}`
+    descriptors.push(
+      `    { "${property.name}", nullptr, nullptr, getProperty_${index}, ${setter}, nullptr, napi_default_jsproperty, nullptr },`
+    )
+  })
+
+  const staticMetadata = getStaticPropertyMetadata(spec)
+  const staticPropertyHelpers = staticMetadata.map((metadata) => createStaticPropertyHelpers(spec, metadata))
+  const staticMethodCallbacks = spec.staticMethods.map((method) => createStaticMethodCallback(spec, method))
+
+  let createFunction = ''
+  if (spec.constructor != null) {
+    const implementation = getImplementationClassName(spec)
+    if (implementation == null) {
+      throw new Error(`${spec.name}: A public constructor requires a concrete HarmonyOS implementation.`)
+    }
+    const { lines: preamble, names } = createArgumentPreamble(spec.constructor.parameters, spec.config)
+    createFunction = `
+napi_value create${name.HybridT}(napi_env env, napi_callback_info info) {
+  try {
+    ${indentBlock(preamble, '    ')}
+    auto instance = std::make_shared<${implementation}>(${names.join(', ')});
+    return wrap${name.HybridT}(env, instance);
+  } catch (const std::exception& exception) {
+    throwNapiError(env, exception.what());
+    return nullptr;
+  } catch (...) {
+    throwNapiError(env, "Unknown native error constructing ${spec.name}.");
+    return nullptr;
+  }
+}
+`.trim()
+  }
+
+  const definePropertiesCode =
+    descriptors.length === 0
+      ? ''
+      : `  napi_property_descriptor properties[] = {
+${descriptors.join('\n')}
+  };
+  if (napi_define_properties(env, result, sizeof(properties) / sizeof(properties[0]), properties) != napi_ok) {
+    throw conversionError("Failed to define ${spec.name} properties.");
+  }`
+
+  const content = `
 ${createFileMetadataString(`${name.HybridTSpec}NAPI.cpp`)}
 
 #include "${name.HybridTSpec}NAPI.hpp"
-#include "${name.HybridTSpec}.hpp"
 #include "NitroHarmony.hpp"
-#include "${implementationClassName}.hpp"
+#include "${getHarmonyConvertersHeaderName(spec.config)}"
+${externalConverters.join('\n')}
+${hybridIncludes.join('\n')}
+${implementationInclude ?? ''}
 
 #include <memory>
-#include <string>
+#include <stdexcept>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace ${namespace} {
 
+using namespace ::margelo::nitro::harmony;
+
 namespace {
 
-/**
- * The JavaScript-facing state of a \`${spec.name}\` HybridObject.
- */
-struct ${name.HybridTSpec}State {
-  /** The native implementation of the HybridObject. */
-  std::shared_ptr<${name.HybridTSpec}> hybrid;
-${indentBlock(listenerMembers.join('\n'), '  ')}
-};
+${propertyCallbacks.flatMap((pair) => [pair.getter, pair.setter].filter((code): code is string => code != null)).join('\n\n')}
 
-/**
- * Reads the state that is attached to the given JavaScript object.
- */
-${name.HybridTSpec}State* getState(napi_env env, napi_value thisArg) {
-  void* data = nullptr;
-  if (napi_unwrap(env, thisArg, &data) != napi_ok || data == nullptr) {
-    ${HARMONY_NAMESPACE}::throwNapiError(env, "This ${spec.name} HybridObject is not initialized!");
-    return nullptr;
-  }
-  return static_cast<${name.HybridTSpec}State*>(data);
-}
+${methodCallbacks.join('\n\n')}
 
-${indentBlock(methodCallbacks.join('\n\n'), '  ')}
-
-${indentBlock(eventCallbacks.join('\n\n'), '  ')}
+${staticPropertyHelpers.map((helper) => helper.helperStructs).join('\n\n')}
 
 } // namespace
 
-napi_value create${name.HybridT}(napi_env env, napi_callback_info info) {
-  auto state = std::make_unique<${name.HybridTSpec}State>();
-  state->hybrid = std::make_shared<${implementationClassName}>();
-
+napi_value wrap${name.HybridT}(napi_env env, const std::shared_ptr<${name.HybridTSpec}>& value) {
+  if (value == nullptr) {
+    throw conversionError("Cannot wrap a null ${spec.name} HybridObject.");
+  }
   napi_value result = nullptr;
-  napi_create_object(env, &result);
-
-  napi_property_descriptor properties[] = {
-${propertyDescriptors.join('\n')}
-  };
-  napi_define_properties(env, result, sizeof(properties) / sizeof(properties[0]), properties);
-
-  napi_status status = napi_wrap(env, result, state.get(), [](napi_env, void* data, void*) {
-    delete static_cast<${name.HybridTSpec}State*>(data);
+  if (napi_create_object(env, &result) != napi_ok) {
+    throw conversionError("Failed to create ${spec.name} object.");
+  }
+${definePropertiesCode}
+  setNapiProperty(env, result, "__nitroType", stringToNapi(env, "${spec.name}"));
+  auto* holder = new HybridObjectHandle<${name.HybridTSpec}>(value);
+  napi_status status = napi_wrap(env, result, holder, [](napi_env, void* data, void*) {
+    delete static_cast<HybridObjectHandle<${name.HybridTSpec}>*>(data);
   }, nullptr, nullptr);
   if (status != napi_ok) {
-    ${HARMONY_NAMESPACE}::throwNapiError(env, "Failed to create the ${spec.name} HybridObject!");
-    return nullptr;
+    delete holder;
+    throw conversionError("Failed to wrap ${spec.name} object.");
   }
-  state.release();
-
   return result;
 }
 
+${createFunction}
+
+${staticPropertyHelpers.map((helper) => helper.getter).join('\n\n')}
+
+${staticPropertyHelpers
+  .map((helper) => helper.setter)
+  .filter((code): code is string => code != null)
+  .join('\n\n')}
+
+${staticMethodCallbacks.join('\n\n')}
+
 } // namespace ${namespace}
-  `
-
-  return [
-    {
-      content: headerCode,
-      language: 'c++',
-      name: `${name.HybridTSpec}NAPI.hpp`,
-      platform: 'harmony',
-      subdirectory: [],
-    },
-    {
-      content: cppCode,
-      language: 'c++',
-      name: `${name.HybridTSpec}NAPI.cpp`,
-      platform: 'harmony',
-      subdirectory: [],
-    },
-  ]
-}
-
-/**
- * Creates the ArkTS class that wraps a HybridObject.
- */
-function createHarmonyEtsFile(spec: HybridObjectSpec): SourceFile {
-  const name = getHybridObjectName(spec.name)
-  const moduleName = NitroConfig.current.getHarmonyModuleName()
-
-  const methods: string[] = []
-  const eventListeners: string[] = []
-  const eventMethods: string[] = []
-
-  for (const method of spec.methods) {
-    const event = getHarmonyEvent(method)
-    if (event != null) {
-      const payloadType = getEtsType(event.payloadType)
-      const listenerTypeName = `${event.name[0]!.toUpperCase()}${event.name.slice(1)}Listener`
-      eventListeners.push(
-        `
-/**
- * The listener that receives \`${event.name}\` events pushed from native code.
- */
-export type ${listenerTypeName} = (payload: ${payloadType}) => void
-      `.trim()
-      )
-      eventMethods.push(
-        `
-/**
- * Registers a listener that receives \`${event.name}\` events pushed from native code.
- */
-${method.name}(listener: ${listenerTypeName}): void {
-  this.native.${method.name}(listener);
-}
-      `.trim()
-      )
-      continue
-    }
-
-    const parameters = method.parameters
-      .map((parameter) => `${parameter.name}: ${getEtsType(parameter.type)}`)
-      .join(', ')
-    const returnType = getEtsType(method.returnType)
-    methods.push(
-      `
-/**
- * \`${method.jsSignature}\`
- */
-${method.name}(${parameters}): ${returnType} {
-  return this.native.${method.name}(${method.parameters.map((p) => p.name).join(', ')});
-}
-    `.trim()
-    )
-  }
-
-  const code = `
-${createFileMetadataString(`${name.HybridT}.ets`, '//')}
-
-import { create${name.HybridT} } from 'lib${moduleName}.so'
-
-${eventListeners.join('\n\n')}
-
-/**
- * \`${spec.name}\` - a HybridObject that is implemented in C++ and exposed to
- * ArkTS through Node-API.
- */
-export class ${name.HybridT} {
-  private readonly native = create${name.HybridT}()
-
-${indentBlock(methods.join('\n\n'), '  ')}
-
-${indentBlock(eventMethods.join('\n\n'), '  ')}
-}
-  `
+`.trim()
 
   return {
-    content: code,
-    language: 'ets',
+    content,
+    name: `${name.HybridTSpec}NAPI.cpp`,
+    language: 'c++',
+    platform: 'harmony',
+    subdirectory: [],
+  }
+}
+
+interface ArkTsImportCollector extends ArkTsImportContext {
+  readonly imports: Map<string, Set<string>>
+}
+
+function createArkTsImports(spec: HybridObjectSpec, fileKind: 'types' | 'wrapper'): ArkTsImportCollector {
+  const imports = new Map<string, Set<string>>()
+  const currentClassName = fileKind === 'wrapper' ? getHybridObjectName(spec.name).HybridT : undefined
+  return {
+    config: spec.config,
+    fileKind,
+    currentClassName,
+    imports,
+    addImport(specifier: string, symbol: string): void {
+      let symbols = imports.get(specifier)
+      if (symbols == null) {
+        symbols = new Set<string>()
+        imports.set(specifier, symbols)
+      }
+      symbols.add(symbol)
+    },
+  }
+}
+
+function getWrapperClassForHybridType(type: HybridObjectType): string {
+  return getHybridObjectName(type.hybridObjectName).HybridT
+}
+
+function getTypeKey(type: Type, config: NitroConfig): string {
+  return getHarmonyCppValueType(type, config).replace(/[^A-Za-z0-9_]/g, '_')
+}
+
+function castToArkTs(expression: string, type: string): string {
+  return `${expression} as ${quoteArkTsTypeIfNeeded(type)}`
+}
+
+class ArkTsConversionRegistry {
+  readonly className: string
+  readonly config: NitroConfig
+  readonly imports: ArkTsImportCollector
+  private readonly fromHelpers = new Map<string, string>()
+  private readonly toHelpers = new Map<string, string>()
+  private readonly helperBodies: string[] = []
+  needsHybridTag = false
+
+  constructor(className: string, config: NitroConfig, imports: ArkTsImportCollector) {
+    this.className = className
+    this.config = config
+    this.imports = imports
+  }
+
+  private isNativeSame(type: Type): boolean {
+    return getHarmonyNativeDtsType(type) === getArkTsType(type, this.imports)
+  }
+
+  private needsFromNative(type: Type): boolean {
+    return !this.isNativeSame(type)
+  }
+
+  private needsToNative(type: Type): boolean {
+    const actual = unwrapType(type)
+    if (actual instanceof HybridObjectType) return true
+    if (actual instanceof OptionalType) return this.needsToNative(actual.wrappingType)
+    if (actual instanceof ArrayType) return this.needsToNative(actual.itemType)
+    if (actual instanceof PromiseType) return this.needsToNative(actual.resultingType)
+    if (actual instanceof VariantType) {
+      const actuals = actual.variants.map((variant) => unwrapType(variant))
+      if (actuals.some((variant) => variant instanceof HybridObjectType)) return true
+      return actuals.some((variant) => this.needsToNative(variant))
+    }
+    if (actual instanceof CallbackType) {
+      if (!this.isNativeSame(actual)) return true
+      if (this.needsToNative(actual.returnType)) return true
+      return actual.parameters.some((parameter) => this.needsToNative(parameter))
+    }
+    if (actual instanceof StructType) {
+      return false
+    }
+    if (actual instanceof TupleType) {
+      return actual.itemTypes.some((item) => this.needsToNative(item))
+    }
+    if (actual instanceof RecordType) {
+      return this.needsToNative(actual.valueType)
+    }
+    return false
+  }
+
+  fromNative(type: Type, expression: string): string {
+    if (!this.needsFromNative(type)) return expression
+    const helper = this.ensureFromHelper(type)
+    return `${this.className}.${helper}(${expression})`
+  }
+
+  toNative(type: Type, expression: string): string {
+    if (!this.needsToNative(type)) return expression
+    const helper = this.ensureToHelper(type)
+    return `${this.className}.${helper}(${expression})`
+  }
+
+  private ensureFromHelper(type: Type): string {
+    const key = getTypeKey(type, this.config)
+    const existing = this.fromHelpers.get(key)
+    if (existing != null) return existing
+    const name = `__fromNative_${key}`
+    this.fromHelpers.set(key, name)
+    const dtsType = getHarmonyNativeDtsType(type)
+    const arkTsType = getArkTsType(type, this.imports)
+    const body = this.createFromBody(type, arkTsType)
+    this.helperBodies.push(
+      `private static ${name}(value: ${dtsType}): ${quoteArkTsTypeIfNeeded(arkTsType)} {\n${indentBlock(body, '  ')}\n}`
+    )
+    return name
+  }
+
+  private ensureToHelper(type: Type): string {
+    const key = getTypeKey(type, this.config)
+    const existing = this.toHelpers.get(key)
+    if (existing != null) return existing
+    const name = `__toNative_${key}`
+    this.toHelpers.set(key, name)
+    const dtsType = getHarmonyNativeDtsType(type)
+    const arkTsType = getArkTsType(type, this.imports)
+    const body = this.createToBody(type)
+    this.helperBodies.push(
+      `private static ${name}(value: ${quoteArkTsTypeIfNeeded(arkTsType)}): ${dtsType} {\n${indentBlock(body, '  ')}\n}`
+    )
+    return name
+  }
+
+  private createFromBody(type: Type, arkTsType: string): string {
+    const actual = unwrapType(type)
+    if (actual instanceof HybridObjectType) {
+      return `return ${getWrapperClassForHybridType(actual)}.__wrap(value);`
+    }
+    if (actual instanceof OptionalType) {
+      if (!this.needsFromNative(actual.wrappingType)) {
+        return `return ${castToArkTs('value', arkTsType)};`
+      }
+      return `if (value === undefined) {\n  return undefined;\n}\nreturn ${this.fromNative(actual.wrappingType, 'value')};`
+    }
+    if (actual instanceof ArrayType) {
+      const inner = actual.itemType
+      if (!this.needsFromNative(inner)) {
+        return `return ${castToArkTs('value', arkTsType)};`
+      }
+      const dtsInner = getHarmonyNativeDtsType(inner)
+      const arkTsInner = getArkTsType(inner, this.imports)
+      return `return value.map((item: ${quoteArkTsTypeIfNeeded(dtsInner)}): ${quoteArkTsTypeIfNeeded(arkTsInner)} => ${this.fromNative(inner, 'item')});`
+    }
+    if (actual instanceof PromiseType) {
+      const inner = actual.resultingType
+      if (!this.needsFromNative(inner)) {
+        return `return ${castToArkTs('value', arkTsType)};`
+      }
+      const dtsInner = getHarmonyNativeDtsType(inner)
+      const arkTsInner = getArkTsType(inner, this.imports)
+      return `return value.then((result: ${quoteArkTsTypeIfNeeded(dtsInner)}): ${quoteArkTsTypeIfNeeded(arkTsInner)} => ${this.fromNative(inner, 'result')});`
+    }
+    if (actual instanceof CallbackType) {
+      return this.createFromCallbackBody(actual)
+    }
+    if (actual instanceof VariantType) {
+      return this.createFromVariantBody(actual)
+    }
+    if (actual instanceof RecordType) {
+      if (!this.needsFromNative(actual.valueType)) {
+        return `return ${castToArkTs('value', arkTsType)};`
+      }
+      const keyType = getArkTsType(actual.keyType, this.imports)
+      const nativeKeyType = getHarmonyNativeDtsType(actual.keyType)
+      const valueExpression = `value[key as ${quoteArkTsTypeIfNeeded(nativeKeyType)}]`
+      return [
+        `const result: ${arkTsType} = {};`,
+        'for (const key of Object.keys(value)) {',
+        `  result[key as ${quoteArkTsTypeIfNeeded(keyType)}] = ${this.fromNative(actual.valueType, valueExpression)};`,
+        '}',
+        'return result;',
+      ].join('\n')
+    }
+    if (actual instanceof TupleType) {
+      const items = actual.itemTypes.map((item, index) => this.fromNative(item, `value[${index}]`)).join(', ')
+      return `return [${items}] as ${quoteArkTsTypeIfNeeded(arkTsType)};`
+    }
+    return `return ${castToArkTs('value', arkTsType)};`
+  }
+
+  private createToBody(type: Type): string {
+    const actual = unwrapType(type)
+    if (actual instanceof HybridObjectType) {
+      return 'return value.__nitroNative();'
+    }
+    if (actual instanceof OptionalType) {
+      if (!this.needsToNative(actual.wrappingType)) {
+        return 'return value;'
+      }
+      return `if (value === undefined) {\n  return undefined;\n}\nreturn ${this.toNative(actual.wrappingType, 'value')};`
+    }
+    if (actual instanceof ArrayType) {
+      const inner = actual.itemType
+      if (!this.needsToNative(inner)) {
+        return 'return value;'
+      }
+      const dtsInner = getHarmonyNativeDtsType(inner)
+      const arkTsInner = getArkTsType(inner, this.imports)
+      return `return value.map((item: ${quoteArkTsTypeIfNeeded(arkTsInner)}): ${quoteArkTsTypeIfNeeded(dtsInner)} => ${this.toNative(inner, 'item')});`
+    }
+    if (actual instanceof PromiseType) {
+      const inner = actual.resultingType
+      if (!this.needsToNative(inner)) {
+        return 'return value;'
+      }
+      const dtsInner = getHarmonyNativeDtsType(inner)
+      const arkTsInner = getArkTsType(inner, this.imports)
+      return `return value.then((result: ${quoteArkTsTypeIfNeeded(arkTsInner)}): ${quoteArkTsTypeIfNeeded(dtsInner)} => ${this.toNative(inner, 'result')});`
+    }
+    if (actual instanceof CallbackType) {
+      return this.createToCallbackBody(actual)
+    }
+    if (actual instanceof VariantType) {
+      return this.createToVariantBody(actual)
+    }
+    if (actual instanceof RecordType) {
+      if (!this.needsToNative(actual.valueType)) {
+        return 'return value;'
+      }
+      const dtsType = getHarmonyNativeDtsType(actual)
+      const keyType = getArkTsType(actual.keyType, this.imports)
+      const nativeKeyType = getHarmonyNativeDtsType(actual.keyType)
+      const valueExpression = `value[key as ${quoteArkTsTypeIfNeeded(keyType)}]`
+      return [
+        `const result: ${dtsType} = {};`,
+        'for (const key of Object.keys(value)) {',
+        `  result[key as ${quoteArkTsTypeIfNeeded(nativeKeyType)}] = ${this.toNative(actual.valueType, valueExpression)};`,
+        '}',
+        'return result;',
+      ].join('\n')
+    }
+    if (actual instanceof TupleType) {
+      const items = actual.itemTypes.map((item, index) => this.toNative(item, `value[${index}]`)).join(', ')
+      return `return [${items}] as ${getHarmonyNativeDtsType(actual)};`
+    }
+    if (actual instanceof StructType) {
+      return 'return value as Object;'
+    }
+    return 'return value;'
+  }
+
+  private createFromCallbackBody(callback: CallbackType): string {
+    const parameters = callback.parameters.map((parameter) => `${parameter.name}: ${getArkTsType(parameter, this.imports)}`).join(', ')
+    const nativeArguments = callback.parameters.map((parameter) => this.toNative(parameter, parameter.name)).join(', ')
+    if (unwrapType(callback.returnType).kind === 'void') {
+      return `return (${parameters}): void => {\n  value(${nativeArguments});\n};`
+    }
+    const dtsReturn = getHarmonyNativeDtsType(callback.returnType)
+    const arkTsReturn = getArkTsType(callback.returnType, this.imports)
+    return `return (${parameters}): ${quoteArkTsTypeIfNeeded(arkTsReturn)} => {\n  const result: ${dtsReturn} = value(${nativeArguments});\n  return ${this.fromNative(callback.returnType, 'result')};\n};`
+  }
+
+  private createToCallbackBody(callback: CallbackType): string {
+    const parameters = callback.parameters.map((parameter) => `${parameter.name}: ${getHarmonyNativeDtsType(parameter)}`).join(', ')
+    const arkTsArguments = callback.parameters.map((parameter) => this.fromNative(parameter, parameter.name)).join(', ')
+    if (unwrapType(callback.returnType).kind === 'void') {
+      return `return (${parameters}): void => {\n  value(${arkTsArguments});\n};`
+    }
+    const dtsReturn = getHarmonyNativeDtsType(callback.returnType)
+    const arkTsReturn = getArkTsType(callback.returnType, this.imports)
+    return `return (${parameters}): ${dtsReturn} => {\n  const result: ${quoteArkTsTypeIfNeeded(arkTsReturn)} = value(${arkTsArguments});\n  return ${this.toNative(callback.returnType, 'result')};\n};`
+  }
+
+  private createFromVariantBody(variant: VariantType): string {
+    const actuals = variant.variants.map((item) => unwrapType(item))
+    const hybrids = actuals.filter((item): item is HybridObjectType => item instanceof HybridObjectType)
+    const lines: string[] = []
+    if (hybrids.length > 0) {
+      this.needsHybridTag = true
+      if (hybrids.length === actuals.length) {
+        lines.push('const tag = (value as NitroHybridTag).__nitroType;')
+        for (const hybrid of hybrids) {
+          lines.push(
+            `if (tag === ${JSON.stringify(hybrid.hybridObjectName)}) {`,
+            `  return ${getWrapperClassForHybridType(hybrid)}.__wrap(value);`,
+            '}'
+          )
+        }
+        lines.push('throw new Error("Unexpected native HybridObject type: " + tag);')
+        return lines.join('\n')
+      }
+      lines.push('if (typeof value === "object" && value !== null) {', '  const tag = (value as NitroHybridTag).__nitroType;')
+      for (const hybrid of hybrids) {
+        lines.push(
+          `  if (tag === ${JSON.stringify(hybrid.hybridObjectName)}) {`,
+          `    return ${getWrapperClassForHybridType(hybrid)}.__wrap(value);`,
+          '  }'
+        )
+      }
+      lines.push('}')
+    }
+    let fallback: string | undefined
+    for (const alternative of actuals) {
+      if (alternative instanceof HybridObjectType) continue
+      const arkTsAlternative = getArkTsType(alternative, this.imports)
+      if (alternative instanceof EnumType) {
+        const typeofCheck = alternative.jsType === 'union' ? 'string' : 'number'
+        lines.push(`if (typeof value === "${typeofCheck}") {`, `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
+        fallback ??= castToArkTs('value', arkTsAlternative)
+      } else if (alternative.kind === 'string') {
+        lines.push(`if (typeof value === "string") {`, `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
+        fallback ??= castToArkTs('value', arkTsAlternative)
+      } else if (alternative.kind === 'number' || alternative.kind === 'int64' || alternative.kind === 'uint64') {
+        const nativeType = getHarmonyNativeDtsType(alternative)
+        const typeofCheck = nativeType === 'bigint' ? 'bigint' : 'number'
+        lines.push(`if (typeof value === "${typeofCheck}") {`, `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
+        fallback ??= castToArkTs('value', arkTsAlternative)
+      } else if (alternative.kind === 'boolean') {
+        lines.push('if (typeof value === "boolean") {', `  return ${castToArkTs('value', arkTsAlternative)};`, '}')
+        fallback ??= castToArkTs('value', arkTsAlternative)
+      } else if (alternative.kind === 'null') {
+        lines.push('if (value === null) {', '  return null;', '}')
+        fallback ??= 'null'
+      } else if (alternative instanceof ArrayBufferType) {
+        lines.push('if (value instanceof ArrayBuffer) {', '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative instanceof ErrorType) {
+        lines.push('if (value instanceof Error) {', '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative instanceof ArrayType) {
+        lines.push('if (Array.isArray(value)) {', `  return ${this.fromNative(alternative, 'value')};`, '}')
+        fallback ??= this.fromNative(alternative, 'value')
+      } else {
+        fallback ??= castToArkTs('value', arkTsAlternative)
+      }
+    }
+    if (fallback !== undefined) {
+      lines.push(`return ${fallback};`)
+    } else {
+      lines.push('throw new Error("Unexpected native variant value.");')
+    }
+    return lines.join('\n')
+  }
+
+  private createToVariantBody(variant: VariantType): string {
+    const actuals = variant.variants.map((item) => unwrapType(item))
+    const lines: string[] = []
+    let fallback: string | undefined
+    for (const alternative of actuals) {
+      if (alternative instanceof HybridObjectType) {
+        const wrapper = getWrapperClassForHybridType(alternative)
+        lines.push(`if (value instanceof ${wrapper}) {`, '  return value.__nitroNative();', '}')
+        continue
+      }
+      if (alternative instanceof EnumType) {
+        const typeofCheck = alternative.jsType === 'union' ? 'string' : 'number'
+        lines.push(`if (typeof value === "${typeofCheck}") {`, '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative.kind === 'string') {
+        lines.push('if (typeof value === "string") {', '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative.kind === 'number' || alternative.kind === 'int64' || alternative.kind === 'uint64') {
+        const nativeType = getHarmonyNativeDtsType(alternative)
+        const typeofCheck = nativeType === 'bigint' ? 'bigint' : 'number'
+        lines.push(`if (typeof value === "${typeofCheck}") {`, '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative.kind === 'boolean') {
+        lines.push('if (typeof value === "boolean") {', '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative.kind === 'null') {
+        lines.push('if (value === null) {', '  return null;', '}')
+        fallback ??= 'null'
+      } else if (alternative instanceof ArrayBufferType) {
+        lines.push('if (value instanceof ArrayBuffer) {', '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative instanceof ErrorType) {
+        lines.push('if (value instanceof Error) {', '  return value;', '}')
+        fallback ??= 'value'
+      } else if (alternative instanceof ArrayType) {
+        lines.push('if (Array.isArray(value)) {', `  return ${this.toNative(alternative, 'value')};`, '}')
+        fallback ??= this.toNative(alternative, 'value')
+      } else {
+        fallback ??= alternative instanceof StructType || alternative instanceof EnumType ? castToArkTs('value', 'Object') : 'value'
+      }
+    }
+    if (fallback !== undefined) {
+      lines.push(`return ${fallback};`)
+    } else {
+      lines.push('throw new Error("Unexpected ArkTS value for variant.");')
+    }
+    return lines.join('\n')
+  }
+
+  get helpers(): string {
+    return this.helperBodies.join('\n\n')
+  }
+}
+
+function getArkTsParamSignature(parameter: Parameter, context: ArkTsImportContext): string {
+  const actual = unwrapType(parameter.type)
+  if (actual instanceof OptionalType) {
+    const inner = getArkTsType(actual.wrappingType, context)
+    return `${parameter.name}?: ${inner}`
+  }
+  const type = getArkTsType(actual, context)
+  return `${parameter.name}: ${type}`
+}
+
+function createHarmonyEtsFile(spec: HybridObjectSpec): SourceFile {
+  const name = getHybridObjectName(spec.name)
+  const moduleName = spec.config.getHarmonyModuleName()
+  const members = getEffectiveMembers(spec)
+  const imports = createArkTsImports(spec, 'wrapper')
+
+  const propertySignatures = members.properties.map((property) => ({
+    property,
+    returnType: getArkTsType(property.type, imports),
+    parameterType: getArkTsType(property.type, imports),
+  }))
+  const methodSignatures = members.methods.map((method) => ({
+    method,
+    parameters: method.parameters.map((parameter) => getArkTsParamSignature(parameter, imports)),
+    returnType: getArkTsType(method.returnType, imports),
+  }))
+  const staticMethodSignatures = spec.staticMethods.map((method) => ({
+    method,
+    parameters: method.parameters.map((parameter) => getArkTsParamSignature(parameter, imports)),
+    returnType: getArkTsType(method.returnType, imports),
+  }))
+  const staticPropertySignatures = spec.staticProperties.map((property) => ({
+    property,
+    type: getArkTsType(property.type, imports),
+    parameterType: getArkTsType(property.type, imports),
+  }))
+  const constructorParameters =
+    spec.constructor == null ? [] : spec.constructor.parameters.map((parameter) => getArkTsParamSignature(parameter, imports))
+
+  const nativeImports = new Set<string>()
+  nativeImports.add(`Native${name.HybridT}`)
+  if (spec.constructor != null) {
+    nativeImports.add(`create${name.HybridT}`)
+  }
+  for (const method of spec.staticMethods) {
+    nativeImports.add(getStaticMethodFunctionName(spec, method))
+  }
+  for (const metadata of getStaticPropertyMetadata(spec)) {
+    nativeImports.add(metadata.getterFunction)
+    if (metadata.setterFunction != null) nativeImports.add(metadata.setterFunction)
+  }
+
+  const conversions = new ArkTsConversionRegistry(name.HybridT, spec.config, imports)
+
+  const propertyCode = propertySignatures
+    .map(({ property, returnType, parameterType }) => {
+      const lines = [
+        `get ${property.name}(): ${returnType} {`,
+        `  const raw = this.native.${property.name};`,
+        `  return ${conversions.fromNative(property.type, 'raw')};`,
+        '}',
+      ]
+      if (!property.isReadonly) {
+        lines.push(
+          `set ${property.name}(value: ${parameterType}) {`,
+          `  this.native.${property.name} = ${conversions.toNative(property.type, 'value')};`,
+          '}'
+        )
+      }
+      return lines.join('\n')
+    })
+    .join('\n\n')
+
+  const methodCode = methodSignatures
+    .map(({ method, parameters, returnType }) => {
+      const args = method.parameters.map((parameter) => conversions.toNative(parameter.type, parameter.name))
+      const call = `this.native.${method.name}(${args.join(', ')})`
+      const returnActual = unwrapType(method.returnType)
+      const body: string[] = []
+      if (returnActual.kind === 'void') {
+        body.push(`${call};`)
+      } else {
+        body.push(`const raw = ${call};`)
+        body.push(`return ${conversions.fromNative(method.returnType, 'raw')};`)
+      }
+      return `\n/** \`${method.jsSignature}\` */\n${method.name}(${parameters.join(', ')}): ${returnType} {\n${indentBlock(body.join('\n'), '  ')}\n}`.trim()
+    })
+    .join('\n\n')
+
+  const staticMethodCode = staticMethodSignatures
+    .map(({ method, parameters, returnType }) => {
+      const args = method.parameters.map((parameter) => conversions.toNative(parameter.type, parameter.name))
+      const call = `${getStaticMethodFunctionName(spec, method)}(${args.join(', ')})`
+      const returnActual = unwrapType(method.returnType)
+      const body: string[] = []
+      if (returnActual.kind === 'void') {
+        body.push(`${call};`)
+      } else {
+        body.push(`const raw = ${call};`)
+        body.push(`return ${conversions.fromNative(method.returnType, 'raw')};`)
+      }
+      return `\nstatic ${method.name}(${parameters.join(', ')}): ${returnType} {\n${indentBlock(body.join('\n'), '  ')}\n}`.trim()
+    })
+    .join('\n\n')
+
+  const staticPropertyCode = staticPropertySignatures
+    .map(({ property, type, parameterType }) => {
+      const metadata = getStaticPropertyMetadata(spec).find((item) => item.property === property)!
+      const lines = [
+        `static get ${property.name}(): ${type} {`,
+        `  const raw = ${metadata.getterFunction}();`,
+        `  return ${conversions.fromNative(property.type, 'raw')};`,
+        '}',
+      ]
+      if (!property.isReadonly && metadata.setterFunction != null) {
+        lines.push(
+          `static set ${property.name}(value: ${parameterType}) {`,
+          `  ${metadata.setterFunction}(${conversions.toNative(property.type, 'value')});`,
+          '}'
+        )
+      }
+      return lines.join('\n')
+    })
+    .join('\n\n')
+
+  let constructorCode: string
+  let wrapMethod: string
+  let nativeHolderClass: string | undefined
+  if (spec.constructor != null) {
+    const parameters = spec.constructor.parameters
+    const implementationParameters: string[] = []
+    const callArguments: string[] = []
+    let holderCheckName = 'holder'
+    if (parameters.length === 0) {
+      implementationParameters.push('holder?: NitroHarmonyNativeHolder')
+    } else {
+      parameters.forEach((parameter, index) => {
+        const actual = unwrapType(parameter.type)
+        const optional = actual instanceof OptionalType
+        const rawType = optional ? getArkTsType(actual.wrappingType, imports) : getArkTsType(parameter.type, imports)
+        const quotedRawType = quoteArkTsTypeIfNeeded(rawType)
+        if (index === 0) {
+          // The first parameter doubles as the private holder that `__wrap` passes in.
+          holderCheckName = parameter.name
+          implementationParameters.push(`${parameter.name}${optional ? '?' : ''}: ${quotedRawType} | NitroHarmonyNativeHolder`)
+          callArguments.push(conversions.toNative(parameter.type, parameter.name))
+        } else {
+          // Trailing parameters are optional so the holder overload stays compatible.
+          implementationParameters.push(`${parameter.name}?: ${getArkTsType(parameter.type, imports)}`)
+          const value = optional ? parameter.name : `(${parameter.name} as ${quotedRawType})`
+          callArguments.push(conversions.toNative(parameter.type, value))
+        }
+      })
+    }
+    const createCall = `create${name.HybridT}(${callArguments.join(', ')})`
+    constructorCode = [
+      `constructor(${constructorParameters.join(', ')})`,
+      'constructor(holder: NitroHarmonyNativeHolder)',
+      `constructor(${implementationParameters.join(', ')}) {`,
+      `  if (${holderCheckName} instanceof NitroHarmonyNativeHolder) {`,
+      `    this.native = ${holderCheckName}.native as Native${name.HybridT};`,
+      '  } else {',
+      `    this.native = ${createCall};`,
+      '  }',
+      '}',
+    ].join('\n')
+    wrapMethod = [
+      '/** @internal */',
+      `static __wrap(native: Object): ${name.HybridT} {`,
+      `  return new ${name.HybridT}(new NitroHarmonyNativeHolder(native));`,
+      '}',
+    ].join('\n')
+    nativeHolderClass = [
+      'class NitroHarmonyNativeHolder {',
+      '  readonly native: Object;',
+      '',
+      '  constructor(native: Object) {',
+      '    this.native = native;',
+      '  }',
+      '}',
+    ].join('\n')
+  } else {
+    constructorCode = ['/** @internal */', `constructor(native: Native${name.HybridT}) {`, '  this.native = native;', '}'].join('\n')
+    wrapMethod = [
+      '/** @internal */',
+      `static __wrap(native: Object): ${name.HybridT} {`,
+      `  return new ${name.HybridT}(native as Native${name.HybridT});`,
+      '}',
+    ].join('\n')
+  }
+
+  const sections = [propertyCode, methodCode, staticPropertyCode, staticMethodCode].filter((section) => section.trim().length > 0)
+  if (conversions.helpers.trim().length > 0) {
+    sections.push(conversions.helpers)
+  }
+
+  const nativeImportStatement =
+    nativeImports.size > 0 ? `import { ${[...nativeImports].join(', ')} } from 'lib${moduleName}.so'` : undefined
+  const typeImportStatements = [...imports.imports.entries()].map(
+    ([specifier, symbols]) => `import { ${[...symbols].join(', ')} } from '${specifier}'`
+  )
+  const importLines = [nativeImportStatement, ...typeImportStatements].filter((line): line is string => line != null)
+  const helperInterfaces: string[] = []
+  if (nativeHolderClass != null) helperInterfaces.push(nativeHolderClass)
+  if (conversions.needsHybridTag) helperInterfaces.push('interface NitroHybridTag {\n  readonly __nitroType: string;\n}')
+  const helperInterface = helperInterfaces.length > 0 ? `${helperInterfaces.join('\n\n')}\n` : ''
+
+  const content = `
+${createFileMetadataString(`${name.HybridT}.ets`, '//')}
+
+${importLines.join('\n')}
+
+${helperInterface}
+/**
+ * \`${spec.name}\` - a HybridObject implemented in C++ and exposed to ArkTS
+ * through Node-API.
+ */
+export class ${name.HybridT} {
+  private native: Native${name.HybridT};
+
+${indentBlock(constructorCode, '  ')}
+
+${indentBlock(wrapMethod, '  ')}
+
+  /** @internal */
+  __nitroNative(): Object {
+    return this.native;
+  }
+
+${sections.map((section) => indentBlock(section, '  ')).join('\n\n')}
+}
+`.trim()
+
+  return {
+    content,
     name: `${name.HybridT}.ets`,
+    language: 'ets',
     platform: 'harmony',
     subdirectory: [],
   }
 }
 
 /**
- * Creates the TypeScript declarations for the native module that hosts the
- * generated Node-API glue.
+ * Creates all per-HybridObject files that Nitrogen generates for the HarmonyOS
+ * platform: the C++ spec, its Node-API glue, and the ArkTS wrapper.
  */
-function createHarmonyNativeModuleTypes(spec: HybridObjectSpec): SourceFile {
-  const name = getHybridObjectName(spec.name)
-  const moduleName = NitroConfig.current.getHarmonyModuleName()
-
-  const methods: string[] = []
-  for (const method of spec.methods) {
-    const event = getHarmonyEvent(method)
-    if (event != null) {
-      const payloadType = getEtsType(event.payloadType)
-      methods.push(
-        `  ${method.name}(listener: (payload: ${payloadType}) => void): void;`
-      )
-      continue
-    }
-    const parameters = method.parameters
-      .map((parameter) => `${parameter.name}: ${getEtsType(parameter.type)}`)
-      .join(', ')
-    const returnType = getEtsType(method.returnType)
-    methods.push(`  ${method.name}(${parameters}): ${returnType};`)
-  }
-
-  const code = `
-${createFileMetadataString('index.d.ts', '//')}
-
-/**
- * The native (Node-API) representation of the \`${spec.name}\` HybridObject.
- */
-export interface Native${name.HybridT} {
-${methods.join('\n')}
-}
-
-/**
- * Creates a new native \`${spec.name}\` HybridObject.
- */
-export function create${name.HybridT}(): Native${name.HybridT};
-  `
-
-  return {
-    content: code,
-    language: 'ets',
-    name: 'index.d.ts',
-    platform: 'harmony',
-    subdirectory: ['types', `lib${moduleName}`],
-  }
-}
-
-/**
- * Creates all files that Nitrogen generates for a HybridObject on the
- * HarmonyOS platform.
- *
- * If the HybridObject is not registered in the \`autolinking\` section of the
- * \`nitro.json\` config, only the C++ spec class is generated - without an
- * implementation, there is nothing to expose to ArkTS.
- */
-export function createHarmonyHybridObject(
-  spec: HybridObjectSpec,
-  implementationClassName: string | undefined
-): SourceFile[] {
-  const files: SourceFile[] = [createHarmonySpecHeader(spec)]
-  if (implementationClassName == null) {
-    return files
-  }
-  files.push(...createHarmonyNapiFiles(spec, implementationClassName))
-  files.push(createHarmonyEtsFile(spec))
-  files.push(createHarmonyNativeModuleTypes(spec))
-  return files
+export function createHarmonyHybridObject(spec: HybridObjectSpec): SourceFile[] {
+  return [createHarmonySpecHeader(spec), createHarmonyNapiHeader(spec), createHarmonyNapiCpp(spec), createHarmonyEtsFile(spec)]
 }

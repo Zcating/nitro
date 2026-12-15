@@ -1,24 +1,16 @@
 {
   "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "environment": "bare",
   "cxxNamespace": ["harmonydemo"],
-  "ios": {
-    "iosModuleName": "HarmonyDemo"
+  "apple": {
+    "moduleName": "HarmonyDemo"
   },
   "android": {
-    "androidNamespace": ["harmonydemo"],
-    "androidCxxLibName": "HarmonyDemo"
+    "namespace": ["harmonydemo"],
+    "cxxLibName": "HarmonyDemo"
   },
   "harmony": {
     "harmonyModuleName": "nitroharmony"
   },
-  "autolinking": {
-    "Greeting": {
-      "harmony": {
-        "language": "c++",
-        "implementationClassName": "HybridGreeting"
-      }
-    }
-  },
-  "ignorePaths": ["**/node_modules"],
-  "gitAttributesGeneratedFlag": false
+  "ignorePaths": ["**/node_modules"]
 }
