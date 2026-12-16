@@ -155,9 +155,9 @@ Nitro will load this library at runtime using `System.loadLibrary`.
 
 ## `harmony`
 
-Settings for HarmonyOS (OpenHarmony). Adding this section enables Nitrogen's JSI-free Node-API bindings for every HybridObject in the
-package. See the [HarmonyOS guide](../guides/harmony) for the generated files, C++ implementation rules, `.har` packaging metadata, and
-differences from Apple and Android.
+Settings for HarmonyOS (OpenHarmony). Adding this section enables Nitrogen's nitro-core JSI bindings and Node-API glue for every
+HybridObject in the package. See the [HarmonyOS guide](../guides/harmony) for the generated files, C++ implementation rules, `.har`
+packaging metadata, and differences from Apple and Android.
 
 ```json
 {

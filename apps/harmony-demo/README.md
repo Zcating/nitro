@@ -32,6 +32,8 @@ Everything below runs from the root of this repository.
 - [DevEco Studio](https://developer.huawei.com/consumer/cn/deveco-studio/) (provides `hvigorw`, `ohpm` and the OpenHarmony SDK)
 - A Node.js on the `PATH` (the `hvigorw`/`ohpm` wrappers need one - DevEco ships its own)
 - `bun` (this repo uses `bun` as its package manager)
+- React Native's JSI sources from the repository root `node_modules` (installed by `bun install`); the demo CMake links them because the
+  generated HarmonyOS bindings use nitro-core
 
 Install the workspace dependencies from the repository root, and build the nitrogen CLI - the demo runs the compiled
 `packages/nitrogen/lib`, not the TypeScript sources:
@@ -71,20 +73,22 @@ nitrogen ./src --out ./nitrogen/generated --config ./nitro.json
 
 and writes to `nitrogen/generated/harmony/`:
 
-| File                                   | What it is                                                                             |
-| -------------------------------------- | -------------------------------------------------------------------------------------- |
-| `c++/HybridGreetingSpec.hpp`           | The C++ spec base class in `margelo::nitro::harmonydemo::harmony`                      |
-| `c++/HybridGreetingSpecNAPI.{hpp,cpp}` | The Node-API glue that exposes the HybridObject to ArkTS                               |
-| `c++/NitroHarmonyTypes.hpp`            | The pure C++ runtime types (`HybridObject`, `ArrayBuffer`, `Promise`, `Callback`, ...) |
-| `c++/NitroHarmony.hpp`                 | The Node-API helpers and `NapiConverter<T>` converters                                 |
-| `c++/HarmonyDemoTypes.hpp`             | Shared enums and structs (empty for this demo)                                         |
-| `c++/HarmonyDemoNapiConverters.hpp`    | Converters for the shared enums and structs                                            |
-| `c++/NitroHarmonyModule.cpp`           | The Node-API module registration (`createHybridGreeting`, ...)                         |
-| `ets/HybridGreeting.ets`               | The ArkTS class that wraps the native HybridObject                                     |
-| `ets/HarmonyDemoTypes.ets`             | Shared ArkTS enums and interfaces                                                      |
-| `ets/types/libnitroharmony/index.d.ts` | The type declarations of the `libnitroharmony.so` native module                        |
-| `oh-package.json5`                     | The `.har` packaging metadata template                                                 |
-| `nitroharmony+autolinking.cmake`       | The CMake file that adds all of the above to your native library                       |
+| File                                           | What it is                                                                                           |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `c++/HybridGreetingSpec.hpp`                   | The C++ spec base class in `margelo::nitro::harmonydemo::harmony`, deriving from core `HybridObject` |
+| `c++/HybridGreetingSpecClass.cpp`              | JSI `HybridClass` registration for the spec's methods and constructor                                |
+| `c++/HybridGreetingSpecNAPI.{hpp,cpp}`         | The Node-API glue that exposes the HybridObject to ArkTS                                             |
+| `c++/NitroHarmonyTypes.hpp`                    | Includes the nitro-core value types (`ArrayBuffer`, `AnyJSON`, `Callback`, `NullType`, `Promise`)    |
+| `c++/NitroHarmony.hpp`                         | The Node-API helpers and `NapiConverter<T>` converters                                               |
+| `c++/HarmonyDemoTypes.hpp`                     | Shared enums and structs plus their nitro-core `JSIConverter<T>` specializations (empty here)        |
+| `c++/HarmonyDemoNapiConverters.hpp`            | Node-API converters for the shared enums and structs                                                 |
+| `c++/nitroharmonyHarmonyAutolinking.{hpp,cpp}` | `registerHarmonyClasses()` registers the spec's `Class::get()` with `HybridClassRegistry`            |
+| `c++/NitroHarmonyModule.cpp`                   | The Node-API module registration (`createHybridGreeting`, ...)                                       |
+| `ets/HybridGreeting.ets`                       | The ArkTS class that wraps the native HybridObject                                                   |
+| `ets/HarmonyDemoTypes.ets`                     | Shared ArkTS enums and interfaces                                                                    |
+| `ets/types/libnitroharmony/index.d.ts`         | The type declarations of the `libnitroharmony.so` native module                                      |
+| `oh-package.json5`                             | The `.har` packaging metadata template                                                               |
+| `nitroharmony+autolinking.cmake`               | The CMake file that adds all of the above to your native library                                     |
 
 The V1 generator also writes `hybrid-classes.json` and the JavaScript runtime modules under `nitrogen/generated/shared/javascript/`;
 `package.json` maps `#nitro/*` to those `.cjs` files so the spec can `export * from '#nitro/Greeting'`.
@@ -251,7 +255,8 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!    <- ArkTS si
    `margelo::nitro::<cxxNamespace>::harmony` with include `"Hybrid<Name>.hpp"`.
 
 3. Implement the HybridObject in C++ by inheriting from the generated `HybridXSpec` class and add the generated `+autolinking.cmake` to your
-   `CMakeLists.txt`:
+   `CMakeLists.txt`. The generated HarmonyOS sources inherit nitro-core `HybridObject` and use nitro-core JSI types, so compile with C++20
+   and add nitro-core's `cpp/include` directory, its native sources, and a JSI implementation to the target:
 
    ```cpp
    #include "HybridGreetingSpec.hpp"
@@ -260,19 +265,31 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!    <- ArkTS si
      class HybridGreeting final : public HybridGreetingSpec {
      public:
        std::string greet(const std::string& name) override;
-       void onGreeting(const ::margelo::nitro::harmony::Callback<void(const std::string&)>& listener) override;
+       void onGreeting(const ::margelo::nitro::Callback<void(const std::string&)>& listener) override;
      };
    }
    ```
 
    ```cmake
-   add_library(nitroharmony SHARED "./HybridGreeting.cpp")
-   target_include_directories(nitroharmony PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+   set(CMAKE_CXX_STANDARD 20)
+   set(NITRO_CORE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../../packages/nitro-core/native")
+   set(JSI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../../node_modules/react-native/ReactCommon/jsi")
+   file(GLOB NITRO_CORE_SOURCES "${NITRO_CORE}/cpp/src/*.cpp")
+   add_library(nitroharmony SHARED "./HybridGreeting.cpp" ${NITRO_CORE_SOURCES} "${JSI_DIR}/jsi/jsi.cpp")
+   target_include_directories(nitroharmony PUBLIC
+     "${CMAKE_CURRENT_SOURCE_DIR}"
+     "${NITRO_CORE}/cpp/include"
+     "${JSI_DIR}"
+   )
+   target_compile_options(nitroharmony PRIVATE
+     $<$<COMPILE_LANGUAGE:CXX>:-include${NITRO_CORE}/cpp/include/NitroModules/Compat.hpp>
+   )
    include("${NITROGEN_DIR}/harmony/nitroharmony+autolinking.cmake")
    ```
 
-   Callbacks can be invoked from a background thread; the generated `Callback` wraps the ArkTS listener in a Node-API thread-safe function.
-   Keep the HybridObject alive while the callback is pending (the demo captures `shared_from_this()`).
+   Callbacks use nitro-core's `Callback` and can be invoked from a background thread. The generated Node-API glue wraps the ArkTS listener
+   in a Node-API thread-safe function. Keep the HybridObject alive while the callback is pending (the demo casts `shared_from_this()` to
+   `HybridGreeting`).
 
 4. Package the generated ArkTS classes and native library into a `.har` if you want to consume them from other apps via `ohpm`:
 
@@ -303,14 +320,15 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!    <- ArkTS si
 
 ## Known limitations
 
-The `harmony` target is JSI-free Node-API bindings for C++ HybridObjects. It does not support every Nitro feature yet:
+The `harmony` target emits nitro-core JSI bindings (with `HybridObject`, `HybridClass`, and `JSIConverter` metadata) alongside Node-API glue
+and ArkTS wrappers for C++ HybridObjects. It does not support every Nitro feature yet:
 
 - HybridObjects must be implemented in C++ - there is no Swift or Kotlin equivalent on OpenHarmony.
 - Hybrid **Views** are not supported yet.
 - `AnyHybridObject` can cross into C++ but cannot be returned to ArkTS without a concrete HybridObject type.
 - `CustomType` is mapped to an opaque `Object`; recursive struct definitions are rejected.
-- Cross-package HybridObject references generate headers and CMake include directories and were syntax-checked, but the full nitro-ui native
-  implementations and cross-library runtime linking have not been built or run on a device yet.
+- The generated code requires C++20 and nitro-core native headers. A Node-API-only host has to link nitro-core and a JSI library for the
+  generated JSI metadata, even when ArkTS calls the module through Node-API only.
 - The demo pushes the `greeting` event from a detached background thread that captures a `shared_ptr` to the HybridObject - a real
   implementation has to make sure the object outlives the event.
 - There is no `PackageProvider` integration point in nitro-ui; each generated module registers itself through `napi_module_register` and is
