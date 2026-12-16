@@ -147,10 +147,6 @@ target_include_directories(nitroharmony PUBLIC
   "${JSI_DIR}"
 )
 
-target_compile_options(nitroharmony PRIVATE
-  $<$<COMPILE_LANGUAGE:CXX>:-include${NITRO_CORE}/cpp/include/NitroModules/Compat.hpp>
-)
-
 target_link_libraries(nitroharmony PUBLIC
   libace_napi.z.so   # <-- Node-API (ArkTS <-> C++)
   libhilog_ndk.z.so  # <-- Logging

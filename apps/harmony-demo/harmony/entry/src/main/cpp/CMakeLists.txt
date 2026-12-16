@@ -28,10 +28,6 @@ target_include_directories(nitroharmony PUBLIC
   "${JSI_DIR}"
 )
 
-target_compile_options(nitroharmony PRIVATE
-  $<$<COMPILE_LANGUAGE:CXX>:-include${NITRO_CORE}/cpp/include/NitroModules/Compat.hpp>
-)
-
 # This adds the C++ spec, the JSI class metadata, the Node-API glue and links
 # `libace_napi.z.so` and `libhilog_ndk.z.so` to the native library.
 include("${NITROGEN_DIR}/harmony/nitroharmony+autolinking.cmake")

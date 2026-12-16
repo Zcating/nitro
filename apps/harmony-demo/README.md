@@ -281,9 +281,6 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!    <- ArkTS si
      "${NITRO_CORE}/cpp/include"
      "${JSI_DIR}"
    )
-   target_compile_options(nitroharmony PRIVATE
-     $<$<COMPILE_LANGUAGE:CXX>:-include${NITRO_CORE}/cpp/include/NitroModules/Compat.hpp>
-   )
    include("${NITROGEN_DIR}/harmony/nitroharmony+autolinking.cmake")
    ```
 
@@ -327,6 +324,7 @@ and ArkTS wrappers for C++ HybridObjects. It does not support every Nitro featur
 - Hybrid **Views** are not supported yet.
 - `AnyHybridObject` can cross into C++ but cannot be returned to ArkTS without a concrete HybridObject type.
 - `CustomType` is mapped to an opaque `Object`; recursive struct definitions are rejected.
+- A struct property whose type is another `HybridObject` is not supported by the generated HarmonyOS type header yet.
 - The generated code requires C++20 and nitro-core native headers. A Node-API-only host has to link nitro-core and a JSI library for the
   generated JSI metadata, even when ArkTS calls the module through Node-API only.
 - The demo pushes the `greeting` event from a detached background thread that captures a `shared_ptr` to the HybridObject - a real

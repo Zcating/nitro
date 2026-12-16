@@ -150,10 +150,6 @@ target_include_directories(NitroMath PUBLIC
   "${JSI_DIR}"
 )
 
-target_compile_options(NitroMath PRIVATE
-  $<$<COMPILE_LANGUAGE:CXX>:-include${NITRO_CORE}/cpp/include/NitroModules/Compat.hpp>
-)
-
 include("${NITROGEN_DIR}/harmony/NitroMath+autolinking.cmake")
 ```
 
@@ -257,6 +253,8 @@ repository to wire up today, so no adapter code is generated for it.
 - `AnyHybridObject` can cross into C++ but cannot be returned to ArkTS through the Node-API bindings without a concrete HybridObject type.
   Use concrete HybridObject types in APIs that return objects to ArkTS.
 - `CustomType` is represented as an opaque `Object` and needs a custom native conversion. Recursive struct definitions raise an error.
+- A struct property whose type is another `HybridObject` is not supported by the generated HarmonyOS type header yet. Return or accept the
+  `HybridObject` directly instead.
 - Generated HarmonyOS modules compile independently and cross-package headers are included through the generated CMake include directories.
   They require C++20 and nitro-core's native headers. A Node-API-only host still has to link nitro-core and a JSI library for the generated
   JSI metadata.
