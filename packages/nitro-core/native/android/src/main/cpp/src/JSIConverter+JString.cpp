@@ -1,4 +1,5 @@
 #include "JSIConverter+JString.hpp"
+#include <NitroModules/Compat.hpp>
 #include <algorithm>
 #include <array>
 #include <memory>
