@@ -69,13 +69,26 @@ public:
     promise.resolve(std::move(result));
     return promise;
   }
+  static Promise<TResult> resolved(const TResult& result) {
+    Promise<TResult> promise;
+    promise.resolve(result);
+    return promise;
+  }
   static Promise<TResult> rejected(TError&& error) {
     Promise<TResult> promise;
     promise.reject(std::move(error));
     return promise;
   }
+  static Promise<TResult> rejected(const TError& error) {
+    Promise<TResult> promise;
+    promise.reject(error);
+    return promise;
+  }
 
 public:
+  void resolve(const TResult& result) const {
+    resolve(TResult(result));
+  }
   void resolve(TResult&& result) const {
     // Keep the state alive even if a listener destroys this Promise.
     const auto state = _state;
@@ -90,6 +103,9 @@ public:
     for (const auto& listener : listeners) {
       listener(resolved);
     }
+  }
+  void reject(const TError& error) const {
+    reject(TError(error));
   }
   void reject(TError&& error) const;
 
@@ -246,9 +262,17 @@ public:
     promise.reject(std::move(error));
     return promise;
   }
+  static Promise rejected(const TError& error) {
+    Promise promise;
+    promise.reject(error);
+    return promise;
+  }
 
 public:
   void resolve() const;
+  void reject(const TError& error) const {
+    reject(TError(error));
+  }
   void reject(TError&& error) const;
 
 public:

@@ -62,6 +62,7 @@ class SWIFT_CONFORMS_TO_PROTOCOL(NitroModules.CxxCallback) SWIFT_UNCHECKED_SENDA
   using NativeCallback = std::function<R(Args...)>;
 
 public:
+  Callback() = default;
   static Callback make(std::function<R(Args...)> function) {
     return Callback(std::move(function));
   }
@@ -75,6 +76,21 @@ public:
   Callback& operator=(const Callback& other) = default;
   Callback& operator=(Callback&& other) = default;
   ~Callback() = default;
+
+public:
+  /**
+   * Whether this callback holds a target. A default-constructed or moved-from
+   * Callback is empty and must not be invoked.
+   */
+  [[nodiscard]] bool isValid() const noexcept {
+    if (const auto* nativeCallback = std::get_if<NativeCallback>(&_impl)) {
+      return static_cast<bool>(*nativeCallback);
+    }
+    if (const auto* jsCallback = std::get_if<JSCallback>(&_impl)) {
+      return jsCallback->isValid();
+    }
+    return false;
+  }
 
 private:
   Callback(std::function<R(Args...)>&& function) : _impl(std::move(function)) {}
@@ -150,6 +166,9 @@ private:
     JSCallback(jsi::Runtime& runtime, BorrowingReference<jsi::Function>&& function, const std::weak_ptr<Dispatcher>& dispatcher)
         : _runtime(runtime), _function(std::move(function)), _dispatcher(dispatcher) {}
 
+    bool isValid() const noexcept {
+      return static_cast<bool>(_function);
+    }
     R callSync(Args&&... args) const {
       std::shared_ptr<Dispatcher> dispatcher = _dispatcher.lock();
       if (!dispatcher) [[unlikely]] {
