@@ -29,8 +29,6 @@
 #include <variant>
 #include <vector>
 
-
-
 namespace margelo::nitro::harmonydemo::harmony {
 
 

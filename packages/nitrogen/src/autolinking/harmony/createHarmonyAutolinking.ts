@@ -115,7 +115,7 @@ ${fromCases}
     int enumValue = static_cast<int>(arg);
     return JSIConverter<int>::toJSI(runtime, enumValue);
   }
-  static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
+  static inline bool canConvert(jsi::Runtime&, const jsi::Value& value) {
     if (!value.isNumber()) {
       return false;
     }
@@ -189,19 +189,6 @@ function createTypesHeader(config: NitroConfig, referenced: ReturnType<typeof co
   const externalIncludes = referenced.externalConfigs
     .filter((externalConfig) => externalConfig.getCxxNamespace('c++') !== config.getCxxNamespace('c++'))
     .map((externalConfig) => `#include "${getModuleTypesHeader(externalConfig)}"`)
-
-  const forwardDeclarations = [
-    ...new Set(
-      referenced.hybridObjects
-        .filter((type) => type.sourceConfig.getCxxNamespace('c++') !== config.getCxxNamespace('c++'))
-        .map((type) => `${getHarmonyNamespace(type.sourceConfig)}::${getHybridObjectName(type.hybridObjectName).HybridTSpec}`)
-    ),
-  ].map((qualifiedName) => {
-    const lastSeparator = qualifiedName.lastIndexOf('::')
-    const container = qualifiedName.slice(0, lastSeparator)
-    const className = qualifiedName.slice(lastSeparator + 2)
-    return `namespace ${container} { class ${className}; }`
-  })
 
   const enumDefinitions = enums.map((enumType) => {
     const members = enumType.enumMembers.map((member) => `    ${member.name} = ${member.value},`).join('\n')
@@ -278,8 +265,6 @@ ${externalIncludes.join('\n')}
 #include <utility>
 #include <variant>
 #include <vector>
-
-${forwardDeclarations.join('\n')}
 
 namespace ${namespace} {
 
