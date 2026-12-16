@@ -120,21 +120,35 @@ cat > "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt" <<'EOF'
 cmake_minimum_required(VERSION 3.5.0)
 project(nitroharmony)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# The generated Node-API module registration, the generated Node-API glue and the
+# The generated HarmonyOS glue uses Nitro core's HybridObject and JSI types.
+set(NITRO_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../..")
+set(NITRO_CORE "${NITRO_REPO_ROOT}/packages/nitro-core/native")
+set(JSI_DIR "${NITRO_REPO_ROOT}/node_modules/react-native/ReactCommon/jsi")
+file(GLOB NITRO_CORE_SOURCES CONFIGURE_DEPENDS "${NITRO_CORE}/cpp/src/*.cpp")
+
+# The generated Node-API module registration, the generated JSI/Node-API glue and the
 # implementation of the HybridObjects - all copied into this module by build-har.sh.
 file(GLOB NITROHARMONY_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/NitroHarmonyModule.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/nitroharmonyHarmonyAutolinking.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreetingSpecClass.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreetingSpecNAPI.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreeting.cpp"
 )
 
-add_library(nitroharmony SHARED ${NITROHARMONY_SOURCES})
+add_library(nitroharmony SHARED ${NITROHARMONY_SOURCES} ${NITRO_CORE_SOURCES} "${JSI_DIR}/jsi/jsi.cpp")
 
 target_include_directories(nitroharmony PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${NITRO_CORE}/cpp/include"
+  "${JSI_DIR}"
+)
+
+target_compile_options(nitroharmony PRIVATE
+  $<$<COMPILE_LANGUAGE:CXX>:-include${NITRO_CORE}/cpp/include/NitroModules/Compat.hpp>
 )
 
 target_link_libraries(nitroharmony PUBLIC

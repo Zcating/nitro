@@ -16,6 +16,7 @@ import {
   getHarmonyNamespace,
   getHarmonyNativeDtsType,
   getHarmonyValueHeaderName,
+  getHarmonyCppArgumentValueType,
   getHarmonyCppParameterDeclaration,
   getHarmonyCppType,
   getHarmonyCppValueType,
@@ -75,6 +76,9 @@ function getImplementationClassName(spec: HybridObjectSpec): string | undefined 
 }
 
 function createHarmonySpecHeader(spec: HybridObjectSpec): SourceFile {
+  if (spec.baseTypes.length > 1) {
+    throw new Error(`${spec.name} cannot extend multiple HybridObjects. Use a single base class.`)
+  }
   const name = getHybridObjectName(spec.name)
   const namespace = getHarmonyNamespace(spec.config)
   const referenced = collectHarmonyReferencedTypes([spec], spec.config, 'own')
@@ -82,6 +86,8 @@ function createHarmonySpecHeader(spec: HybridObjectSpec): SourceFile {
   const includes = [
     '#include "NitroHarmonyTypes.hpp"',
     `#include "${getHarmonyValueHeaderName(spec.config)}"`,
+    '#include <NitroModules/HybridClass.hpp>',
+    '#include <NitroModules/HybridObject.hpp>',
     ...spec.baseTypes.map((base) => `#include "${getHybridObjectName(base.name).HybridTSpec}.hpp"`),
     ...referenced.externalConfigs.map((config) => `#include "${getHarmonyValueHeaderName(config)}"`),
   ]
@@ -115,14 +121,15 @@ function createHarmonySpecHeader(spec: HybridObjectSpec): SourceFile {
     return `virtual ${returnType} ${method.name}(${parameters.join(', ')}) = 0;`
   })
 
-  const baseClasses: string[] = []
-  if (spec.baseTypes.length > 0) {
-    for (const base of spec.baseTypes) {
-      baseClasses.push(`public virtual ::${getHarmonyNamespace(base.config)}::${getHybridObjectName(base.name).HybridTSpec}`)
-    }
-  } else {
-    baseClasses.push('public virtual ::margelo::nitro::harmony::HybridObject')
-  }
+  const baseSpec = spec.baseTypes[0]
+  const baseClass =
+    baseSpec == null
+      ? '::margelo::nitro::HybridObject::Class'
+      : `::${getHarmonyNamespace(baseSpec.config)}::${getHybridObjectName(baseSpec.name).HybridTSpec}::Class`
+  const baseClasses = [
+    'public virtual ::margelo::nitro::HybridObject',
+    ...spec.baseTypes.map((base) => `public virtual ::${getHarmonyNamespace(base.config)}::${getHybridObjectName(base.name).HybridTSpec}`),
+  ]
 
   const content = `
 ${createFileMetadataString(`${name.HybridTSpec}.hpp`)}
@@ -146,16 +153,22 @@ ${forwardDeclarations.join('\n')}
 
 namespace ${namespace} {
 
-  using namespace ::margelo::nitro::harmony;
-
   /**
    * An abstract base class for \`${spec.name}\` on HarmonyOS.
    *
-   * Inherit this class in C++ to implement \`${name.HybridT}\`. The generated
-   * Node-API glue exposes it to ArkTS without using JSI.
+   * Inherit this class in C++ to implement \`${name.HybridT}\`. The spec derives from
+   * Nitro core's \`HybridObject\`, and the generated Node-API glue exposes it to ArkTS.
    */
   class ${name.HybridTSpec} : ${baseClasses.join(', ')} {
   public:
+    struct Class {
+      using Base = ${baseClass};
+      static constexpr const char* name = "${spec.name}";
+      static const std::shared_ptr<const ::margelo::nitro::HybridClass>& get();
+    };
+
+  public:
+    ${name.HybridTSpec}() = default;
     virtual ~${name.HybridTSpec}() = default;
 
     // Properties
@@ -163,6 +176,11 @@ ${indentBlock(properties.join('\n'), '    ')}
 
     // Methods
 ${indentBlock(methods.join('\n'), '    ')}
+
+  protected:
+    const std::shared_ptr<const ::margelo::nitro::HybridClass>& getHybridClass() override {
+      return Class::get();
+    }
   };
 
 } // namespace ${namespace}
@@ -171,6 +189,153 @@ ${indentBlock(methods.join('\n'), '    ')}
   return {
     content,
     name: `${name.HybridTSpec}.hpp`,
+    language: 'c++',
+    platform: 'harmony',
+    subdirectory: [],
+  }
+}
+
+function createHarmonyClassAdapters(spec: HybridObjectSpec, helper: string): { definitions: string; registrations: string[] } {
+  const namespace = getHarmonyNamespace(spec.config)
+  const implementation = getImplementationClassName(spec)
+  if (spec.implementation == null || implementation == null) {
+    throw new Error(`${spec.name}: Constructors and static members require a concrete HarmonyOS implementation.`)
+  }
+  const adapters: string[] = []
+  const registrations: string[] = []
+
+  if (spec.constructor != null) {
+    const parameters = spec.constructor.parameters
+    const parameterDeclarations = parameters.map((parameter) => getHarmonyCppParameterDeclaration(parameter.type, spec.config))
+    const names = parameters.map((parameter) => parameter.type.escapedName)
+    const argumentTypes = names.map((name) => `decltype(${name})`)
+    const constructibleArguments = [implementation, ...argumentTypes].join(', ')
+    const forwardedArguments = names.map((name) => `std::forward<decltype(${name})>(${name})`).join(', ')
+    const body = `
+static_assert(std::is_constructible_v<${constructibleArguments}>,
+              "${spec.name}: ${implementation} must implement the declared public constructor.");
+return std::make_shared<${implementation}>(${forwardedArguments});
+`.trim()
+    adapters.push(
+      `static std::shared_ptr<::${namespace}::${getHybridObjectName(spec.name).HybridTSpec}> constructor(${parameterDeclarations.join(', ')}) {
+${indentBlock(body, '  ')}
+}`
+    )
+    registrations.push(`clazz.registerHybridConstructor(&${helper}::constructor);`)
+  }
+
+  for (const method of spec.staticMethods) {
+    const parameterDeclarations = method.parameters.map((parameter) => getHarmonyCppParameterDeclaration(parameter.type, spec.config))
+    const names = method.parameters.map((parameter) => parameter.type.escapedName)
+    const forwardedArguments = names.map((name) => `std::forward<decltype(${name})>(${name})`).join(', ')
+    const returnType = getHarmonyCppType(method.returnType, spec.config, 'return')
+    const call = `${implementation}::${method.name}(${forwardedArguments})`
+    const body = unwrapType(method.returnType).kind === 'void' ? `${call};` : `return ${call};`
+    adapters.push(`static ${returnType} ${method.name}(${parameterDeclarations.join(', ')}) {
+${indentBlock(body, '  ')}
+}`)
+    registrations.push(`clazz.registerStaticHybridMethod("${method.name}", &${helper}::${method.name});`)
+  }
+
+  for (const property of spec.staticProperties) {
+    const accessors = property.getStaticMethods()
+    const accessorRefs: string[] = []
+    for (const accessor of accessors) {
+      const parameterDeclarations = accessor.parameters.map((parameter) => getHarmonyCppParameterDeclaration(parameter.type, spec.config))
+      const names = accessor.parameters.map((parameter) => parameter.type.escapedName)
+      const forwardedArguments = names.map((name) => `std::forward<decltype(${name})>(${name})`).join(', ')
+      const returnType = getHarmonyCppType(accessor.returnType, spec.config, 'return')
+      const call = `${implementation}::${accessor.name}(${forwardedArguments})`
+      const body = unwrapType(accessor.returnType).kind === 'void' ? `${call};` : `return ${call};`
+      adapters.push(`static ${returnType} ${accessor.name}(${parameterDeclarations.join(', ')}) {
+${indentBlock(body, '  ')}
+}`)
+      accessorRefs.push(`&${helper}::${accessor.name}`)
+    }
+    registrations.push(`clazz.registerStaticHybridProperty("${property.name}", ${accessorRefs.join(', ')});`)
+  }
+
+  const definitions = `
+namespace {
+  struct ${helper} final {
+${indentBlock(adapters.join('\n\n'), '    ')}
+  };
+}
+`.trim()
+  return { definitions, registrations }
+}
+
+function createHarmonySpecClassCpp(spec: HybridObjectSpec): SourceFile {
+  const name = getHybridObjectName(spec.name)
+  const namespace = getHarmonyNamespace(spec.config)
+  const referenced = collectHarmonyReferencedTypes([spec], spec.config, 'effective')
+  const ownNamespaceKey = spec.config.getCxxNamespace('c++')
+  const referencedHybridIncludes = [
+    ...new Set(
+      referenced.hybridObjects
+        .filter((type) => !(type.hybridObjectName === spec.name && type.sourceConfig.getCxxNamespace('c++') === ownNamespaceKey))
+        .map((type) => `#include "${getHybridObjectName(type.hybridObjectName).HybridTSpec}.hpp"`)
+    ),
+  ]
+  const registrations: string[] = []
+
+  for (const property of spec.properties) {
+    const getter = `&${name.HybridTSpec}::${property.getGetterName('other')}`
+    if (property.isReadonly) {
+      registrations.push(`clazz.registerHybridProperty("${property.name}", ${getter});`)
+    } else {
+      registrations.push(
+        `clazz.registerHybridProperty("${property.name}", ${getter}, &${name.HybridTSpec}::${property.getSetterName('other')});`
+      )
+    }
+  }
+  for (const method of spec.methods) {
+    registrations.push(`clazz.registerHybridMethod("${method.name}", &${name.HybridTSpec}::${method.name});`)
+  }
+
+  let bindingsDefinitions = ''
+  let implementationInclude = ''
+  if (spec.constructor != null || spec.staticMethods.length > 0 || spec.staticProperties.length > 0) {
+    const implementation = getCppImplementation(spec)
+    if (implementation == null) {
+      throw new Error(`${spec.name}: Constructors and static members require a concrete HarmonyOS implementation.`)
+    }
+    implementationInclude = getImportCode(implementation.include, 'implementation')
+    const helper = `${name.HybridTSpec}Bindings`
+    const adapters = createHarmonyClassAdapters(spec, helper)
+    bindingsDefinitions = adapters.definitions
+    registrations.push(...adapters.registrations)
+  }
+
+  const content = `
+${createFileMetadataString(`${name.HybridTSpec}Class.cpp`)}
+
+#include "${name.HybridTSpec}.hpp"
+${referencedHybridIncludes.join('\n')}
+#include <NitroModules/HybridClass.hpp>
+#include <NitroModules/HybridObject.hpp>
+${implementationInclude}
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+${bindingsDefinitions}
+
+namespace ${namespace} {
+
+  const std::shared_ptr<const ::margelo::nitro::HybridClass>& ${name.HybridTSpec}::Class::get() {
+    static const auto hybridClass = ::margelo::nitro::HybridClass::create<Class>([](::margelo::nitro::HybridClass& clazz) {
+${indentBlock(registrations.join('\n'), '      ')}
+    });
+    return hybridClass;
+  }
+
+} // namespace ${namespace}
+`.trim()
+
+  return {
+    content,
+    name: `${name.HybridTSpec}Class.cpp`,
     language: 'c++',
     platform: 'harmony',
     subdirectory: [],
@@ -281,7 +446,7 @@ function createArgumentPreamble(parameters: Parameter[], config: NitroConfig): {
   lines.push('}')
   parameters.forEach((parameter, index) => {
     const variable = `arg${index}`
-    const type = getHarmonyCppValueType(parameter.type, config)
+    const type = getHarmonyCppArgumentValueType(parameter.type, config)
     lines.push(`napi_value value${index} = ${index} < argc ? args[${index}] : undefined;`)
     lines.push(`${type} ${variable} = NapiConverter<${type}>::fromNapi(env, value${index});`)
     names.push(variable)
@@ -356,7 +521,7 @@ napi_value getProperty_${index}(napi_env env, napi_callback_info info) {
     return { getter, setter: undefined }
   }
   const setterName = property.getSetterName('other')
-  const parameterType = getHarmonyCppValueType(property.type, spec.config)
+  const parameterType = getHarmonyCppArgumentValueType(property.type, spec.config)
   const setter = `
 napi_value setProperty_${index}(napi_env env, napi_callback_info info) {
   try {
@@ -550,8 +715,8 @@ function createHarmonyNapiCpp(spec: HybridObjectSpec): SourceFile {
 
   let createFunction = ''
   if (spec.constructor != null) {
-    const implementation = getImplementationClassName(spec)
-    if (implementation == null) {
+    const implementationClassName = getImplementationClassName(spec)
+    if (implementationClassName == null) {
       throw new Error(`${spec.name}: A public constructor requires a concrete HarmonyOS implementation.`)
     }
     const { lines: preamble, names } = createArgumentPreamble(spec.constructor.parameters, spec.config)
@@ -559,7 +724,7 @@ function createHarmonyNapiCpp(spec: HybridObjectSpec): SourceFile {
 napi_value create${name.HybridT}(napi_env env, napi_callback_info info) {
   try {
     ${indentBlock(preamble, '    ')}
-    auto instance = std::make_shared<${implementation}>(${names.join(', ')});
+    auto instance = std::make_shared<${implementationClassName}>(${names.join(', ')});
     return wrap${name.HybridT}(env, instance);
   } catch (const std::exception& exception) {
     throwNapiError(env, exception.what());
@@ -1332,5 +1497,11 @@ ${sections.map((section) => indentBlock(section, '  ')).join('\n\n')}
  * platform: the C++ spec, its Node-API glue, and the ArkTS wrapper.
  */
 export function createHarmonyHybridObject(spec: HybridObjectSpec): SourceFile[] {
-  return [createHarmonySpecHeader(spec), createHarmonyNapiHeader(spec), createHarmonyNapiCpp(spec), createHarmonyEtsFile(spec)]
+  return [
+    createHarmonySpecHeader(spec),
+    createHarmonySpecClassCpp(spec),
+    createHarmonyNapiHeader(spec),
+    createHarmonyNapiCpp(spec),
+    createHarmonyEtsFile(spec),
+  ]
 }

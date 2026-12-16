@@ -6,10 +6,12 @@
 ///
 
 #include "napi/native_api.h"
+#include "nitroharmonyHarmonyAutolinking.hpp"
 
 #include "HybridGreetingSpecNAPI.hpp"
 
 static napi_value Init(napi_env env, napi_value exports) {
+  margelo::nitro::harmonydemo::harmony::registerHarmonyClasses();
   napi_property_descriptor properties[] = {
     { "createHybridGreeting", nullptr, margelo::nitro::harmonydemo::harmony::createHybridGreeting, nullptr, nullptr, nullptr, napi_default_method, nullptr },
   };

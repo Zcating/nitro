@@ -20,6 +20,8 @@ include_directories(
 target_sources(
   nitroharmony PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/c++/NitroHarmonyModule.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/c++/nitroharmonyHarmonyAutolinking.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/c++/HybridGreetingSpecClass.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/c++/HybridGreetingSpecNAPI.cpp"
 )
 

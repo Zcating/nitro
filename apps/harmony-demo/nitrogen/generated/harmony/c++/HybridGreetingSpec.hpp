@@ -9,6 +9,8 @@
 
 #include "NitroHarmonyTypes.hpp"
 #include "HarmonyDemoTypes.hpp"
+#include <NitroModules/HybridClass.hpp>
+#include <NitroModules/HybridObject.hpp>
 
 #include <cstdint>
 #include <exception>
@@ -25,16 +27,22 @@
 
 namespace margelo::nitro::harmonydemo::harmony {
 
-  using namespace ::margelo::nitro::harmony;
-
   /**
    * An abstract base class for `Greeting` on HarmonyOS.
    *
-   * Inherit this class in C++ to implement `HybridGreeting`. The generated
-   * Node-API glue exposes it to ArkTS without using JSI.
+   * Inherit this class in C++ to implement `HybridGreeting`. The spec derives from
+   * Nitro core's `HybridObject`, and the generated Node-API glue exposes it to ArkTS.
    */
-  class HybridGreetingSpec : public virtual ::margelo::nitro::harmony::HybridObject {
+  class HybridGreetingSpec : public virtual ::margelo::nitro::HybridObject {
   public:
+    struct Class {
+      using Base = ::margelo::nitro::HybridObject::Class;
+      static constexpr const char* name = "Greeting";
+      static const std::shared_ptr<const ::margelo::nitro::HybridClass>& get();
+    };
+
+  public:
+    HybridGreetingSpec() = default;
     virtual ~HybridGreetingSpec() = default;
 
     // Properties
@@ -42,7 +50,12 @@ namespace margelo::nitro::harmonydemo::harmony {
 
     // Methods
     virtual std::string greet(const std::string& name) = 0;
-    virtual void onGreeting(const Callback<void(const std::string& message)>& listener) = 0;
+    virtual void onGreeting(const ::margelo::nitro::Callback<void(const std::string& message)>& listener) = 0;
+
+  protected:
+    const std::shared_ptr<const ::margelo::nitro::HybridClass>& getHybridClass() override {
+      return Class::get();
+    }
   };
 
 } // namespace margelo::nitro::harmonydemo::harmony

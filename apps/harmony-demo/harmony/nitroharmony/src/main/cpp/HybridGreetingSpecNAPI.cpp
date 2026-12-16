@@ -59,7 +59,7 @@ napi_value callMethod_1(napi_env env, napi_callback_info info) {
       throw conversionError("Failed to read arguments.");
     }
     napi_value value0 = 0 < argc ? args[0] : undefined;
-    Callback<void(const std::string& message)> arg0 = NapiConverter<Callback<void(const std::string& message)>>::fromNapi(env, value0);
+    ::margelo::nitro::Callback<void(const std::string& message)> arg0 = NapiConverter<::margelo::nitro::Callback<void(const std::string& message)>>::fromNapi(env, value0);
     auto self = unwrapHybrid<::margelo::nitro::harmonydemo::harmony::HybridGreetingSpec>(env, thisArg);
         self->onGreeting(arg0);
     return undefinedToNapi(env);

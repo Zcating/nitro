@@ -1,6 +1,7 @@
 import type { Autolinking } from '../Autolinking.js'
 import type { HybridObjectSpec } from '../../syntax/HybridObjectSpec.js'
 import type { SourceFile } from '../../syntax/SourceFile.js'
+import type { Type } from '../../syntax/types/Type.js'
 import { NitroConfig } from '../../config/NitroConfig.js'
 import { createFileMetadataString } from '../../syntax/helpers.js'
 import { createNitroHarmonyRuntime, createNitroHarmonyTypesHeader } from '../../syntax/harmony/NitroHarmonyRuntime.js'
@@ -17,6 +18,7 @@ import {
   getHarmonyNamespace,
   getHarmonyNativeDtsType,
   getHarmonyValueHeaderName,
+  isHarmonyCppTypeDefaultConstructible,
   sortHarmonyValueTypes,
   unwrapType,
   type ArkTsImportContext,
@@ -24,8 +26,8 @@ import {
 import { EnumType } from '../../syntax/types/EnumType.js'
 import { OptionalType } from '../../syntax/types/OptionalType.js'
 import { StructType } from '../../syntax/types/StructType.js'
-import type { Type } from '../../syntax/types/Type.js'
 import { getStaticPropertyMetadata, getStaticMethodFunctionName } from '../../syntax/harmony/createHarmonyHybridObject.js'
+import { indent } from '../../utils.js'
 
 interface CMakeFile extends Omit<SourceFile, 'language'> {
   language: 'cmake'
@@ -43,12 +45,163 @@ function escapeCppString(value: string): string {
   return JSON.stringify(value)
 }
 
+function createEnumJsiConverter(enumType: EnumType, config: NitroConfig): string {
+  const namespace = getHarmonyNamespace(enumType.sourceConfig ?? config)
+  const qualified = `::${namespace}::${enumType.enumName}`
+  if (enumType.jsType === 'union') {
+    const fromCases = enumType.enumMembers
+      .map((member) => `      case hashString(${escapeCppString(member.stringValue)}): return ${qualified}::${member.name};`)
+      .join('\n')
+    const toCases = enumType.enumMembers
+      .map(
+        (member) =>
+          `      case ${qualified}::${member.name}: return JSIConverter<std::string>::toJSI(runtime, ${escapeCppString(member.stringValue)});`
+      )
+      .join('\n')
+    const canConvertCases = enumType.enumMembers
+      .map((member) => `      case hashString(${escapeCppString(member.stringValue)}):`)
+      .join('\n')
+    return `template <>
+struct JSIConverter<${qualified}> final {
+  static inline ${qualified} fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
+    std::string unionValue = JSIConverter<std::string>::fromJSI(runtime, arg);
+    switch (hashString(unionValue.c_str(), unionValue.size())) {
+${fromCases}
+      default: [[unlikely]]
+        throw std::invalid_argument("Cannot convert \\"" + unionValue + "\\" to enum ${enumType.enumName} - invalid value!");
+    }
+  }
+  static inline jsi::Value toJSI(jsi::Runtime& runtime, ${qualified} arg) {
+    switch (arg) {
+${toCases}
+      default: [[unlikely]]
+        throw std::invalid_argument("Cannot convert ${enumType.enumName} to JS - invalid value: " +
+                                    std::to_string(static_cast<int>(arg)) + "!");
+    }
+  }
+  static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
+    if (!value.isString()) {
+      return false;
+    }
+    std::string unionValue = JSIConverter<std::string>::fromJSI(runtime, value);
+    switch (hashString(unionValue.c_str(), unionValue.size())) {
+${canConvertCases}
+        return true;
+      default:
+        return false;
+    }
+  }
+};`
+  }
+
+  const uniqueMembers = new Map<number, (typeof enumType.enumMembers)[number]>()
+  for (const member of enumType.enumMembers) {
+    uniqueMembers.set(member.value, member)
+  }
+  const members = [...uniqueMembers.values()]
+  const fromCases = members.map((member) => `      case ${member.value}: return ${qualified}::${member.name};`).join('\n')
+  const canConvertCases = members.map((member) => `      case ${member.value}:`).join('\n')
+  return `template <>
+struct JSIConverter<${qualified}> final {
+  static inline ${qualified} fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
+    int integer = doubleToInt(arg.asNumber());
+    switch (integer) {
+${fromCases}
+      default: [[unlikely]]
+        throw std::invalid_argument("Cannot convert " + arg.toString(runtime).utf8(runtime) + " to enum ${enumType.enumName} - invalid value!");
+    }
+  }
+  static inline jsi::Value toJSI(jsi::Runtime& runtime, ${qualified} arg) {
+    int enumValue = static_cast<int>(arg);
+    return JSIConverter<int>::toJSI(runtime, enumValue);
+  }
+  static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
+    if (!value.isNumber()) {
+      return false;
+    }
+    auto integer = tryDoubleToInt(value.getNumber());
+    if (!integer.has_value()) {
+      return false;
+    }
+    switch (*integer) {
+${canConvertCases}
+        return true;
+      default:
+        return false;
+    }
+  }
+};`
+}
+
+function createStructJsiConverter(structType: StructType, config: NitroConfig): string {
+  const namespace = getHarmonyNamespace(structType.sourceConfig ?? config)
+  const qualified = `::${namespace}::${structType.cppName}`
+  const fromFields = structType.properties
+    .map((property) => {
+      const type = getHarmonyCppType(property, config, 'value')
+      return `JSIConverter<${type}>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, ${escapeCppString(property.name)})))`
+    })
+    .join(',\n')
+  const toFields = structType.properties
+    .map((property) => {
+      const type = getHarmonyCppType(property, config, 'value')
+      return `obj.setProperty(runtime, PropNameIDCache::get(runtime, ${escapeCppString(property.name)}), JSIConverter<${type}>::toJSI(runtime, arg.${property.escapedName}));`
+    })
+    .join('\n')
+  const canConvertChecks = structType.properties
+    .map((property) => {
+      const type = getHarmonyCppType(property, config, 'value')
+      return `if (!JSIConverter<${type}>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, ${escapeCppString(property.name)})))) return false;`
+    })
+    .join('\n')
+  return `template <>
+struct JSIConverter<${qualified}> final {
+  static ${qualified} fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
+    jsi::Object obj = arg.asObject(runtime);
+    return ${qualified}(
+      ${indent(fromFields, '      ')}
+    );
+  }
+
+  static jsi::Value toJSI(jsi::Runtime& runtime, const ${qualified}& arg) {
+    jsi::Object obj(runtime);
+    ${indent(toFields, '    ')}
+    return obj;
+  }
+
+  static bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
+    if (!value.isObject()) {
+      return false;
+    }
+    jsi::Object obj = value.getObject(runtime);
+    if (!nitro::isPlainObject(runtime, obj)) {
+      return false;
+    }
+    ${indent(canConvertChecks, '    ')}
+    return true;
+  }
+};`
+}
+
 function createTypesHeader(config: NitroConfig, referenced: ReturnType<typeof collectHarmonyReferencedTypes>): SourceFile {
   const namespace = getHarmonyNamespace(config)
   const { structs, enums } = sortHarmonyValueTypes(referenced.structs, referenced.enums, config)
   const externalIncludes = referenced.externalConfigs
     .filter((externalConfig) => externalConfig.getCxxNamespace('c++') !== config.getCxxNamespace('c++'))
     .map((externalConfig) => `#include "${getModuleTypesHeader(externalConfig)}"`)
+
+  const forwardDeclarations = [
+    ...new Set(
+      referenced.hybridObjects
+        .filter((type) => type.sourceConfig.getCxxNamespace('c++') !== config.getCxxNamespace('c++'))
+        .map((type) => `${getHarmonyNamespace(type.sourceConfig)}::${getHybridObjectName(type.hybridObjectName).HybridTSpec}`)
+    ),
+  ].map((qualifiedName) => {
+    const lastSeparator = qualifiedName.lastIndexOf('::')
+    const container = qualifiedName.slice(0, lastSeparator)
+    const className = qualifiedName.slice(lastSeparator + 2)
+    return `namespace ${container} { class ${className}; }`
+  })
 
   const enumDefinitions = enums.map((enumType) => {
     const members = enumType.enumMembers.map((member) => `    ${member.name} = ${member.value},`).join('\n')
@@ -60,12 +213,44 @@ function createTypesHeader(config: NitroConfig, referenced: ReturnType<typeof co
     return `${definition}\n\n  inline ${enumType.enumName} ${enumType.enumName}FromString(const std::string& value) {\n${fromStringCases}\n    throw std::invalid_argument("Cannot convert a string to enum ${enumType.enumName}: " + value);\n  }`
   })
 
+  const structDefaultCache = new Map<string, boolean>()
+  const isDefaultConstructible = (type: Type) => isHarmonyCppTypeDefaultConstructible(type, config, structDefaultCache)
   const structDefinitions = structs.map((structType) => {
-    const properties = structType.properties
-      .map((property) => `    ${getFieldType(property, config)} ${property.escapedName}{};`)
+    const fields = structType.properties
+      .map((property) => {
+        const initializer = isDefaultConstructible(property) ? '{}' : ''
+        return `    ${getHarmonyCppType(property, config, 'value')} ${property.escapedName}${initializer};`
+      })
       .join('\n')
-    return `  struct ${structType.cppName} final {\n${properties}\n  };`
+    const parameters = structType.properties
+      .map((property) => `${getHarmonyCppType(property, config, 'value')} ${property.escapedName}`)
+      .join(', ')
+    const initializers = structType.properties
+      .map((property) => {
+        const parameterType = getHarmonyCppType(property, config, 'parameter')
+        const valueType = getHarmonyCppType(property, config, 'value')
+        return parameterType !== valueType
+          ? `${property.escapedName}(std::move(${property.escapedName}))`
+          : `${property.escapedName}(${property.escapedName})`
+      })
+      .join(', ')
+    const constructorInitializer = initializers.length > 0 ? `: ${initializers} ` : ''
+    const explicitConstructor =
+      structType.properties.length > 0 ? `\n    explicit ${structType.cppName}(${parameters}) ${constructorInitializer}{}` : ''
+    const defaultConstructor = isDefaultConstructible(structType) ? `\n    ${structType.cppName}() = default;` : ''
+    const memberInitializer = explicitConstructor + defaultConstructor
+    return `  struct ${structType.cppName} final {
+  public:
+${fields}
+
+  public:${memberInitializer}
+  };`
   })
+
+  const jsiConverters = [
+    ...enums.map((enumType) => createEnumJsiConverter(enumType, config)),
+    ...structs.map((structType) => createStructJsiConverter(structType, config)),
+  ]
 
   const content = `
 ${createFileMetadataString(getModuleTypesHeader(config))}
@@ -73,6 +258,12 @@ ${createFileMetadataString(getModuleTypesHeader(config))}
 #pragma once
 
 #include "NitroHarmonyTypes.hpp"
+#include <NitroModules/JSIConverter.hpp>
+#include <NitroModules/JSIHelpers.hpp>
+#include <NitroModules/NitroDefines.hpp>
+#include <NitroModules/NitroHash.hpp>
+#include <NitroModules/NumberUtils.hpp>
+#include <NitroModules/PropNameIDCache.hpp>
 ${externalIncludes.join('\n')}
 
 #include <cstdint>
@@ -80,23 +271,29 @@ ${externalIncludes.join('\n')}
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
 
-namespace ${namespace} {
+${forwardDeclarations.join('\n')}
 
-  using namespace ::margelo::nitro::harmony;
+namespace ${namespace} {
 
 ${enumDefinitions.join('\n\n')}
 
 ${structDefinitions.join('\n\n')}
 
 } // namespace ${namespace}
+
+namespace margelo::nitro {
+
+${jsiConverters.join('\n\n')}
+
+} // namespace margelo::nitro
 `.trim()
 
   return {
@@ -106,15 +303,6 @@ ${structDefinitions.join('\n\n')}
     platform: 'harmony',
     subdirectory: ['c++'],
   }
-}
-
-function getFieldType(property: Type, config: NitroConfig): string {
-  // Value headers avoid passing parameters by reference.
-  return getCppFieldType(property, config)
-}
-
-function getCppFieldType(type: Type, config: NitroConfig): string {
-  return getHarmonyCppType(type, config, 'value')
 }
 
 function createEnumConverter(enumType: EnumType, config: NitroConfig): string {
@@ -194,9 +382,9 @@ function createStructConverter(structType: StructType, config: NitroConfig): str
   const fromFields = structType.properties
     .map((property) => {
       const type = getHarmonyCppType(property, config, 'value')
-      return `    result.${property.escapedName} = NapiConverter<${type}>::fromNapi(env, getNapiProperty(env, value, ${escapeCppString(property.name)}));`
+      return `NapiConverter<${type}>::fromNapi(env, getNapiProperty(env, value, ${escapeCppString(property.name)}))`
     })
-    .join('\n')
+    .join(',\n')
   const toFields = structType.properties
     .map((property) => {
       const type = getHarmonyCppType(property, config, 'value')
@@ -209,9 +397,9 @@ struct NapiConverter<${qualified}> {
 
   static T fromNapi(napi_env env, napi_value value) {
     ensureObject(env, value, ${escapeCppString(structType.cppName)});
-    T result{};
-${fromFields}
-    return result;
+    return T(
+      ${indent(fromFields, '      ')}
+    );
   }
 
   static napi_value toNapi(napi_env env, const T& value) {
@@ -449,6 +637,62 @@ function createOhPackageTemplate(config: NitroConfig): Autolinking['sourceFiles'
   }
 }
 
+function createHarmonyAutolinkingHeader(config: NitroConfig): SourceFile {
+  const moduleName = config.getHarmonyModuleName()
+  const namespace = getHarmonyNamespace(config)
+  const content = `
+${createFileMetadataString(`${moduleName}HarmonyAutolinking.hpp`)}
+
+#pragma once
+
+namespace ${namespace} {
+
+  void registerHarmonyClasses();
+
+} // namespace ${namespace}
+`.trim()
+  return {
+    content,
+    name: `${moduleName}HarmonyAutolinking.hpp`,
+    language: 'c++',
+    platform: 'harmony',
+    subdirectory: ['c++'],
+  }
+}
+
+function createHarmonyAutolinkingCpp(specs: readonly HybridObjectSpec[], config: NitroConfig): SourceFile {
+  const moduleName = config.getHarmonyModuleName()
+  const namespace = getHarmonyNamespace(config)
+  const includes = specs.map((spec) => `#include "${getHybridObjectName(spec.name).HybridTSpec}.hpp"`)
+  const registrations = specs.map((spec) => {
+    const { HybridTSpec } = getHybridObjectName(spec.name)
+    const registryName = spec.config.getHybridClassRegistryName(spec.name)
+    return `    ::margelo::nitro::HybridClassRegistry::registerHybridClass("${registryName}", ${HybridTSpec}::Class::get());`
+  })
+  const content = `
+${createFileMetadataString(`${moduleName}HarmonyAutolinking.cpp`)}
+
+#include "${moduleName}HarmonyAutolinking.hpp"
+#include <NitroModules/HybridClassRegistry.hpp>
+${includes.join('\n')}
+
+namespace ${namespace} {
+
+  void registerHarmonyClasses() {
+${registrations.join('\n')}
+  }
+
+} // namespace ${namespace}
+`.trim()
+  return {
+    content,
+    name: `${moduleName}HarmonyAutolinking.cpp`,
+    language: 'c++',
+    platform: 'harmony',
+    subdirectory: ['c++'],
+  }
+}
+
 function createModuleRegistration(specs: readonly HybridObjectSpec[], config: NitroConfig): SourceFile {
   const moduleName = config.getHarmonyModuleName()
   const namespace = getHarmonyNamespace(config)
@@ -484,10 +728,12 @@ function createModuleRegistration(specs: readonly HybridObjectSpec[], config: Ni
 ${createFileMetadataString('NitroHarmonyModule.cpp')}
 
 #include "napi/native_api.h"
+#include "${moduleName}HarmonyAutolinking.hpp"
 
 ${includes.join('\n')}
 
 static napi_value Init(napi_env env, napi_value exports) {
+  ${namespace}::registerHarmonyClasses();
   napi_property_descriptor properties[] = {
 ${properties.join('\n')}
   };
@@ -540,9 +786,10 @@ function createCMakeExtension(
     })
   const sources = [
     '  "${CMAKE_CURRENT_LIST_DIR}/c++/NitroHarmonyModule.cpp"',
-    ...specs.map((spec) => {
+    `  "\${CMAKE_CURRENT_LIST_DIR}/c++/${moduleName}HarmonyAutolinking.cpp"`,
+    ...specs.flatMap((spec) => {
       const { HybridTSpec } = getHybridObjectName(spec.name)
-      return `  "\${CMAKE_CURRENT_LIST_DIR}/c++/${HybridTSpec}NAPI.cpp"`
+      return [`  "\${CMAKE_CURRENT_LIST_DIR}/c++/${HybridTSpec}Class.cpp"`, `  "\${CMAKE_CURRENT_LIST_DIR}/c++/${HybridTSpec}NAPI.cpp"`]
     }),
   ]
   const includeDirectories = ['  "${CMAKE_CURRENT_LIST_DIR}/c++"', ...externalIncludeDirectories].join('\n')
@@ -609,6 +856,8 @@ export function createHarmonyAutolinking(specs: HybridObjectSpec[]): Autolinking
       createConvertersHeader(config, referenced),
       createEtsTypesFile(config, referenced),
       createNativeDtsTypeDeclarations(specs, config),
+      createHarmonyAutolinkingHeader(config),
+      createHarmonyAutolinkingCpp(specs, config),
       createModuleRegistration(specs, config),
       createCMakeExtension(specs, config, referenced),
       createOhPackageTemplate(config),

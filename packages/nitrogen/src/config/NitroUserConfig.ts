@@ -58,8 +58,9 @@ export const NitroUserConfigSchema = z.object({
    * HarmonyOS (OpenHarmony) specific options.
    *
    * Adding this section enables Nitrogen's HarmonyOS target for every HybridObject
-   * in this module. The bindings are implemented in C++ and exposed to ArkTS
-   * through Node-API, so there is no JSI and no decorator is needed in the specs.
+   * in this module. Specs inherit nitro-core's HybridObject and emit nitro-core JSI
+   * metadata alongside Node-API glue and ArkTS wrappers. No decorator is needed in
+   * the specs.
    */
   harmony: z
     .object({

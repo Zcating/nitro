@@ -8,6 +8,12 @@
 #pragma once
 
 #include "NitroHarmonyTypes.hpp"
+#include <NitroModules/JSIConverter.hpp>
+#include <NitroModules/JSIHelpers.hpp>
+#include <NitroModules/NitroDefines.hpp>
+#include <NitroModules/NitroHash.hpp>
+#include <NitroModules/NumberUtils.hpp>
+#include <NitroModules/PropNameIDCache.hpp>
 
 
 #include <cstdint>
@@ -15,20 +21,26 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
 
-namespace margelo::nitro::harmonydemo::harmony {
 
-  using namespace ::margelo::nitro::harmony;
+
+namespace margelo::nitro::harmonydemo::harmony {
 
 
 
 
 
 } // namespace margelo::nitro::harmonydemo::harmony
+
+namespace margelo::nitro {
+
+
+
+} // namespace margelo::nitro

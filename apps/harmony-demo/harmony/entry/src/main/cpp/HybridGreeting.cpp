@@ -29,7 +29,7 @@ std::string HybridGreeting::greet(const std::string& name) {
   //
   // Keeping a shared_ptr to this keeps the HybridObject alive until the
   // background thread has delivered the callback.
-  auto self = shared_from_this();
+  auto self = std::dynamic_pointer_cast<HybridGreeting>(shared_from_this());
   std::thread([self, name]() {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     OH_LOG_Print(LOG_APP,
@@ -44,7 +44,7 @@ std::string HybridGreeting::greet(const std::string& name) {
   return "Hello, " + name + "!";
 }
 
-void HybridGreeting::onGreeting(const ::margelo::nitro::harmony::Callback<void(const std::string&)>& listener) {
+void HybridGreeting::onGreeting(const ::margelo::nitro::Callback<void(const std::string&)>& listener) {
   _listener = listener;
 }
 

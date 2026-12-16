@@ -30,8 +30,6 @@ import { getAllTypes } from '../getAllTypes.js'
 import { getReferencedTypes } from '../getReferencedTypes.js'
 import { getHybridObjectName } from '../getHybridObjectName.js'
 
-export const HARMONY_RUNTIME_NAMESPACE = 'margelo::nitro::harmony'
-
 export type HarmonyCppContext = 'value' | 'parameter' | 'return' | 'property' | 'type-argument'
 
 export function getHarmonyNamespace(config: NitroConfig): string {
@@ -93,9 +91,9 @@ export function getHarmonyCppType(type: Type, config: NitroConfig, context: Harm
   if (actual instanceof Int64Type) return 'int64_t'
   if (actual instanceof UInt64Type) return 'uint64_t'
   if (actual.kind === 'string') return wrapRef('std::string', context, true)
-  if (actual instanceof ArrayBufferType) return wrapRef('ArrayBuffer', context, true)
-  if (actual instanceof AnyJSONType) return wrapRef('AnyJSON', context, true)
-  if (actual instanceof NullType) return 'NullType'
+  if (actual instanceof ArrayBufferType) return wrapRef('::margelo::nitro::ArrayBuffer', context, true)
+  if (actual instanceof AnyJSONType) return wrapRef('::margelo::nitro::AnyJSON', context, true)
+  if (actual instanceof NullType) return '::margelo::nitro::NullType'
   if (actual instanceof ErrorType) return wrapRef('std::exception_ptr', context, true)
   if (actual instanceof EnumType) {
     const namespace = getHarmonyNamespace(actual.sourceConfig ?? config)
@@ -112,7 +110,7 @@ export function getHarmonyCppType(type: Type, config: NitroConfig, context: Harm
     return wrapRef(shared, context, true)
   }
   if (actual instanceof AnyHybridObjectType) {
-    const shared = `std::shared_ptr<::${HARMONY_RUNTIME_NAMESPACE}::HybridObject>`
+    const shared = 'std::shared_ptr<::margelo::nitro::HybridObject>'
     return wrapRef(shared, context, true)
   }
   if (actual instanceof OptionalType) {
@@ -145,12 +143,12 @@ export function getHarmonyCppType(type: Type, config: NitroConfig, context: Harm
     const parameters = actual.parameters
       .map((parameter) => `${getHarmonyCppType(parameter, config, 'parameter')} ${parameter.escapedName}`)
       .join(', ')
-    const name = actual.isInline ? 'InlineCallback' : 'Callback'
+    const name = actual.isInline && context === 'parameter' ? '::margelo::nitro::InlineCallback' : '::margelo::nitro::Callback'
     return wrapRef(`${name}<${returnType}(${parameters})>`, context, true)
   }
   if (actual instanceof PromiseType) {
     const resulting = getHarmonyCppType(actual.resultingType, config, 'type-argument')
-    return wrapRef(`Promise<${resulting}>`, context, true)
+    return wrapRef(`::margelo::nitro::Promise<${resulting}>`, context, true)
   }
   if (actual instanceof CustomType) {
     return wrapRef(actual.typeName, context, actual.typeConfig.canBePassedByReference === true)
@@ -161,6 +159,61 @@ export function getHarmonyCppType(type: Type, config: NitroConfig, context: Harm
 /** Returns the bare (value) C++ type used for local variables and template arguments. */
 export function getHarmonyCppValueType(type: Type, config: NitroConfig): string {
   return getHarmonyCppType(type, config, 'value')
+}
+
+/**
+ * Whether the generated C++ type for `type` can be default-constructed, matching
+ * the default member initializers emitted for HarmonyOS structs.
+ */
+export function isHarmonyCppTypeDefaultConstructible(
+  type: Type,
+  config: NitroConfig,
+  structCache: Map<string, boolean> = new Map(),
+  visiting: Set<string> = new Set()
+): boolean {
+  const actual = unwrapType(type)
+  if (actual instanceof VoidType) return true
+  if (actual.kind === 'boolean' || actual.kind === 'number' || actual.kind === 'string') return true
+  if (actual instanceof Int64Type || actual instanceof UInt64Type) return true
+  if (actual instanceof NullType || actual instanceof ErrorType) return true
+  if (actual instanceof AnyJSONType) return true
+  if (actual instanceof ArrayBufferType) return false
+  if (actual instanceof EnumType) return true
+  if (actual instanceof OptionalType) return true
+  if (actual instanceof ArrayType || actual instanceof RecordType) return true
+  if (actual instanceof TupleType) {
+    return actual.itemTypes.every((item) => isHarmonyCppTypeDefaultConstructible(item, config, structCache, visiting))
+  }
+  if (actual instanceof VariantType) {
+    const first = actual.variants[0]
+    return first != null && isHarmonyCppTypeDefaultConstructible(first, config, structCache, visiting)
+  }
+  if (actual instanceof CallbackType) return true
+  if (actual instanceof PromiseType) return false
+  if (actual instanceof HybridObjectType || actual instanceof AnyHybridObjectType) return true
+  if (actual instanceof StructType) {
+    const sourceConfig = actual.sourceConfig ?? config
+    if (!sourceConfig.hasHarmonyConfig()) return false
+    const key = `${getHarmonyNamespace(sourceConfig)}::${actual.cppName}`
+    const cached = structCache.get(key)
+    if (cached != null) return cached
+    if (visiting.has(key)) return false
+    visiting.add(key)
+    const constructible = actual.properties.every((property) =>
+      isHarmonyCppTypeDefaultConstructible(property, config, structCache, visiting)
+    )
+    visiting.delete(key)
+    structCache.set(key, constructible)
+    return constructible
+  }
+  if (actual instanceof CustomType) return false
+  return false
+}
+
+/** Returns the C++ type passed to a method parameter, stripped of its const reference qualifiers. */
+export function getHarmonyCppArgumentValueType(type: Type, config: NitroConfig): string {
+  const parameterType = getHarmonyCppType(type, config, 'parameter')
+  return parameterType.replace(/^const /, '').replace(/&$/, '')
 }
 
 export function getHarmonyCppParameterDeclaration(parameter: NamedType, config: NitroConfig): string {
@@ -385,7 +438,17 @@ export function collectHarmonyReferencedTypes(
   const externalConfigs = new Map<string, NitroConfig>()
   const hybridObjects = new Map<string, HybridObjectType>()
   const queue: Type[] = []
+  const collectBaseConfigs = (spec: HybridObjectSpec): void => {
+    for (const base of spec.baseTypes) {
+      const config = base.config
+      if (config.getCxxNamespace('c++') !== currentConfig.getCxxNamespace('c++')) {
+        externalConfigs.set(config.getCxxNamespace('c++'), config)
+      }
+      collectBaseConfigs(base)
+    }
+  }
   for (const spec of specs) {
+    collectBaseConfigs(spec)
     const baseTypes = mode === 'effective' ? getSpecEffectiveTypes(spec) : getSpecOwnTypes(spec)
     for (const baseType of baseTypes) {
       queue.push(...getReferencedTypes(baseType))
@@ -418,6 +481,9 @@ export function collectHarmonyReferencedTypes(
       const key = `${actual.sourceConfig.getCxxNamespace('c++')}:${actual.hybridObjectName}`
       if (!hybridObjects.has(key)) {
         hybridObjects.set(key, actual)
+      }
+      if (actual.sourceConfig.getCxxNamespace('c++') !== currentConfig.getCxxNamespace('c++')) {
+        externalConfigs.set(actual.sourceConfig.getCxxNamespace('c++'), actual.sourceConfig)
       }
     }
   }
