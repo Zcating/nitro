@@ -5,6 +5,10 @@
 //  Compatibility shims for C++20 standard library features that are missing
 //  from some toolchains, such as the OpenHarmony libc++ 15 SDK.
 //
+//  TODO: Remove these shims once the supported OpenHarmony SDK ships libc++ 16
+//  or otherwise provides these features. Tracking issue:
+//  https://github.com/Zcating/nitro/issues/2
+//
 
 #pragma once
 
