@@ -8,7 +8,7 @@ export function createCMakeExtension(files: SourceFile[]): Omit<SourceFile, 'lan
   const name = config.getAndroidCxxLibName()
   const isReactNative = config.getRuntimePackageName() === 'react-native-nitro-modules'
   const core = isReactNative ? 'react-native-nitro-modules' : 'nitro-core'
-  const cppSources = files.filter((file) => file.platform !== 'apple' && isCppFile(file))
+  const cppSources = files.filter((file) => (file.platform === 'android' || file.platform === 'shared') && isCppFile(file))
   const paths = cppSources.map((file) => {
     const relativePath = [file.platform, file.language, ...file.subdirectory, file.name].join('/')
     return `"\${CMAKE_CURRENT_LIST_DIR}/../${relativePath}"`
