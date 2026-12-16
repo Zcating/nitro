@@ -33,7 +33,6 @@ unique_ptr<T> make_unique_for_overwrite(size_t size) {
 }
 
 } // namespace std
-#define __cpp_lib_smart_ptr_for_overwrite 202002L
 #endif
 
 // libc++ 15 ships the `<ranges>` vocabulary without these range algorithms.
