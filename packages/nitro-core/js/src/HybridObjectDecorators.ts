@@ -4,7 +4,7 @@ import type { HybridObjectPlatformOptions } from './HybridObjectPlatformOptions.
 // have protected or private constructors, so only constrain the decorator kind.
 type HybridObjectDecorator = (target: unknown, context?: Pick<ClassDecoratorContext, 'kind'>) => void
 
-function createDecoratorCallError(name: 'Apple' | 'Android'): Error {
+function createDecoratorCallError(name: 'Apple' | 'Android' | 'Harmony'): Error {
   return new Error(
     `\`@${name}(...)\` is a Nitrogen annotation for \`export declare class\` HybridObject specs and must never run. ` +
       `If the spec uses \`class\`, change it to \`declare class\`. ` +
@@ -38,4 +38,17 @@ export const iOS: typeof Apple = Apple
  */
 export function Android(_options: HybridObjectPlatformOptions<'c++' | 'kotlin'>): HybridObjectDecorator {
   throw createDecoratorCallError('Android')
+}
+
+/**
+ * Selects the HarmonyOS (OpenHarmony) implementation of a declared HybridObject class.
+ * Nitrogen reads this literal configuration from the `.nitro.ts` spec.
+ * HarmonyOS bindings are also enabled for a whole package by adding
+ * `harmony.harmonyModuleName` to `nitro.json`; this decorator is optional then.
+ * Use it only on an `export declare class`, which emits no JavaScript, so this never runs.
+ * @throws Always. A call means the spec uses `class` instead of `declare class`,
+ * or a transpiler emitted decorator calls for a declared class.
+ */
+export function Harmony(_options: HybridObjectPlatformOptions<'c++'>): HybridObjectDecorator {
+  throw createDecoratorCallError('Harmony')
 }

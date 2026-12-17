@@ -42,6 +42,7 @@ const sidebars: SidebarsConfig = {
         'guides/worklets',
         'guides/android-context',
         'guides/entry-point',
+        'guides/harmony',
         'guides/sync-vs-async',
         'guides/view-components',
         'guides/troubleshooting',

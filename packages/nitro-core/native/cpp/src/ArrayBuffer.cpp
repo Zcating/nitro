@@ -6,6 +6,7 @@
 //
 
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Compat.hpp>
 #include <NitroModules/BorrowingReference.hpp>
 #include <NitroModules/Dispatcher.hpp>
 #include <NitroModules/NitroDefines.hpp>

@@ -40,6 +40,10 @@ platform-specific languages:
 | ---------- | ------------------- |
 | `@Apple`   | `'swift'`, `'c++'`  |
 | `@Android` | `'kotlin'`, `'c++'` |
+| `@Harmony` | `'c++'`             |
+
+`@Harmony` is optional: adding `harmony.harmonyModuleName` to `nitro.json` enables HarmonyOS bindings for every HybridObject in the package
+without a decorator. See the [HarmonyOS guide](../guides/harmony) for the generated artifacts and limitations.
 
 ## Concrete implementations
 

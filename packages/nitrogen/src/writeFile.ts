@@ -11,7 +11,7 @@ import { NitroConfig } from './config/NitroConfig.js'
  */
 export async function writeFile(basePath: string, file: Omit<SourceFile, 'language'> & { language?: string }): Promise<string> {
   let directory = file.subdirectory
-  if (file.language === 'c++' && file.name.endsWith('.hpp')) {
+  if (file.language === 'c++' && file.name.endsWith('.hpp') && file.platform !== 'harmony') {
     const visibility = file.headerVisibility ?? (file.platform === 'shared' ? 'public' : 'private')
     directory = [...directory, ...NitroConfig.current.getCxxHeaderDirectory(visibility)]
   }

@@ -3,6 +3,9 @@ import type { Type } from './types/Type.js'
 
 export type CxxHeaderVisibility = 'public' | 'private'
 
+/** The source languages Nitrogen can write to an output directory. */
+export type OutputLanguage = Language | 'ets' | 'cmake' | 'gradle'
+
 /**
  * Represents a file with source code, in a specific programming language.
  */
@@ -22,7 +25,7 @@ export interface SourceFile {
   /**
    * The language the {@linkcode content} is written in (e.g. `c++`)
    */
-  language: Language
+  language: OutputLanguage
   /**
    * The platform this file can be used on or is created for. (e.g. `apple`)
    */
@@ -75,7 +78,7 @@ export type SourceImport<L extends Language = Language> = L extends 'c++'
 type GroupedFiles = Record<SourceFile['platform'], SourceFile[]>
 
 export function groupByPlatform(files: SourceFile[]): GroupedFiles {
-  const result: GroupedFiles = { shared: [], apple: [], android: [] }
+  const result: GroupedFiles = { shared: [], apple: [], android: [], harmony: [] }
   for (const file of files) {
     result[file.platform].push(file)
   }

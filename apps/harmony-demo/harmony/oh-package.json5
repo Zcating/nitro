@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "nitro-harmony-demo",
+  "version": "0.1.0",
+  "description": "A minimal HarmonyOS app that demonstrates the Nitro `harmony` platform target.",
+  "main": "",
+  "author": "",
+  "license": "MIT",
+  "dependencies": {}
+}

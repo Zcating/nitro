@@ -19,6 +19,7 @@ import { StaticMethod } from './syntax/StaticMethod.js'
 import { Constructor } from './syntax/Constructor.js'
 import { createSwiftHybridObject } from './syntax/swift/SwiftHybridObject.js'
 import { createKotlinHybridObject } from './syntax/kotlin/KotlinHybridObject.js'
+import { createHarmonyHybridObject } from './syntax/harmony/createHarmonyHybridObject.js'
 import { createType, type TypeParsingTarget } from './syntax/createType.js'
 import { Parameter } from './syntax/Parameter.js'
 import { getDirectBaseTypes, getHybridObjectNitroModuleConfig } from './utils.js'
@@ -36,6 +37,9 @@ export function generatePlatformFiles(
 
   switch (spec.language) {
     case 'c++':
+      if (platform === 'harmony') {
+        return { spec: spec, files: createHarmonyHybridObject(spec) }
+      }
       return { spec: spec, files: generateCppFiles(spec, platform) }
     case 'swift':
       return { spec: spec, files: generateSwiftFiles(spec) }

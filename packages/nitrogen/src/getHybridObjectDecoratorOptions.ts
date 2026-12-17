@@ -18,9 +18,11 @@ function getDecoratorPlatform(decorator: Decorator, name: string): Platform {
       return 'apple'
     case 'Android':
       return 'android'
+    case 'Harmony':
+      return 'harmony'
     default:
       throw new Error(
-        `${name}: Unsupported decorator \`@${decorator.getName()}(...)\`. Use \`@Apple(...)\` (or its alias \`@iOS(...)\`) or \`@Android(...)\`.`
+        `${name}: Unsupported decorator \`@${decorator.getName()}(...)\`. Use \`@Apple(...)\` (or its alias \`@iOS(...)\`), \`@Android(...)\` or \`@Harmony(...)\`.`
       )
   }
 }
@@ -72,7 +74,7 @@ function getLiteralOptions(decorator: Decorator, name: string): LiteralOptions {
   const argumentsList = decorator.getArguments()
   const options = argumentsList.at(0)
   if (argumentsList.length !== 1 || options == null || !Node.isObjectLiteralExpression(options)) {
-    throw new Error(`${name}: \`@Apple(...)\`, \`@iOS(...)\` and \`@Android(...)\` require one literal options object.`)
+    throw new Error(`${name}: \`@Apple(...)\`, \`@iOS(...)\`, \`@Android(...)\` and \`@Harmony(...)\` require one literal options object.`)
   }
   const result = getLiteralValue(options, name)
   if (typeof result !== 'object' || Array.isArray(result)) {

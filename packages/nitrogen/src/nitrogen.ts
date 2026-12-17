@@ -17,6 +17,7 @@ import { groupByPlatform, type SourceFile } from './syntax/SourceFile.js'
 import { Logger } from './Logger.js'
 import { NitroConfig } from './config/NitroConfig.js'
 import { createAndroidAutolinking } from './autolinking/createAndroidAutolinking.js'
+import { createHarmonyAutolinking } from './autolinking/harmony/createHarmonyAutolinking.js'
 import { createAppleAutolinking } from './autolinking/createAppleAutolinking.js'
 import { updateSwiftPackageManifest } from './autolinking/apple/updateSwiftPackageManifest.js'
 import { getImportsCode } from './syntax/getImportCode.js'
@@ -146,6 +147,7 @@ export async function runNitrogen({ baseDirectory, outputDirectory }: NitrogenOp
   const specsByPlatform: Record<Platform, HybridObjectSpec[]> = {
     apple: [],
     android: [],
+    harmony: [],
   }
   const filesAfter: string[] = []
   const generatedSources: SourceFile[] = []
@@ -181,7 +183,7 @@ export async function runNitrogen({ baseDirectory, outputDirectory }: NitrogenOp
         })
         hybridClasses.push({ name: typeName, platforms: literalOptions })
 
-        const allPlatforms: Platform[] = ['apple', 'android']
+        const allPlatforms: Platform[] = ['apple', 'android', 'harmony']
         const platforms = allPlatforms.filter((platform) => platformSpec[platform] != null)
         if (platforms.length === 0) {
           throw new Error(
@@ -214,10 +216,10 @@ export async function runNitrogen({ baseDirectory, outputDirectory }: NitrogenOp
         })
         allFiles = deduplicateFiles(allFiles)
         generatedSources.push(...allFiles)
-        // Group the files by platform ({ apple: [], android: [], shared: [] })
+        // Group the files by platform ({ apple: [], android: [], harmony: [], shared: [] })
         const filesPerPlatform = groupByPlatform(allFiles)
         // Loop through each platform one by one so that it has some kind of order (per-platform)
-        for (const platform of ['shared', 'apple', 'android'] as const) {
+        for (const platform of ['shared', 'apple', 'android', 'harmony'] as const) {
           const files = filesPerPlatform[platform]
           let language: Language | undefined
           if (platform === 'shared') {
@@ -347,6 +349,9 @@ ${imports}
   }
   if (usedPlatforms.includes('android')) {
     autolinkingFiles.push(createAndroidAutolinking(specsByPlatform.android, generatedSources))
+  }
+  if (usedPlatforms.includes('harmony')) {
+    autolinkingFiles.push(createHarmonyAutolinking(specsByPlatform.harmony))
   }
 
   for (const autolinking of autolinkingFiles) {

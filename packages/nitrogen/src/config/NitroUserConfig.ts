@@ -55,6 +55,24 @@ export const NitroUserConfigSchema = z.object({
     cxxLibName: z.string().regex(safeNamePattern).refine(isNotReservedKeyword, isReservedKeywordError),
   }),
   /**
+   * HarmonyOS (OpenHarmony) specific options.
+   *
+   * Adding this section enables Nitrogen's HarmonyOS target for every HybridObject
+   * in this module. Specs inherit nitro-core's HybridObject and emit nitro-core JSI
+   * metadata alongside Node-API glue and ArkTS wrappers. No decorator is needed in
+   * the specs.
+   */
+  harmony: z
+    .object({
+      /**
+       * Represents the name of the HarmonyOS native module (the CMake target and the
+       * `lib<harmonyModuleName>.so` library ArkTS imports).
+       * @example `NitroTest`
+       */
+      harmonyModuleName: z.string().regex(safeNamePattern).refine(isNotReservedKeyword, isReservedKeywordError),
+    })
+    .optional(),
+  /**
    * A list of paths relative to the project directory that should be ignored by nitrogen.
    * Nitrogen will not look for `.nitro.ts` specs in these paths.
    */
