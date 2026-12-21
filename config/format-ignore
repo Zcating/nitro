@@ -1,23 +1,28 @@
+# Prettier resolves the patterns in this file relative to this file's own directory
+# (`config/`), not relative to the repository root. Every entry must therefore start
+# with `**/` so that it matches from the repository root.
+#
 # The HarmonyOS demo build scripts read some demo config files as strict JSON:
-# `build-hap.sh` parses `build-profile.json5` with `JSON.parse`, and
+# `build-hap.sh` parses the root `build-profile.json5` with `JSON.parse`, and
 # `build-hap.sh` and `run-on-device.sh` read and patch the `bundleName` in
 # `AppScope/app.json5` with `sed`. Both files must therefore keep quoted keys,
 # double quotes and no trailing commas, and are excluded from Prettier.
-# Prettier resolves paths in this file relative to `config/`.
-../apps/harmony-demo/harmony/build-profile.json5
-../apps/harmony-demo/harmony/AppScope/app.json5
+**/harmony-demo/harmony/build-profile.json5
+**/harmony-demo/harmony/AppScope/app.json5
 # Generated bindings and third-party sources retain their upstream formatting.
 **/nitrogen/generated/
 # The HarmonyOS `.har` module keeps a copy of nitrogen's generated C++ sources in
 # `nitroharmony/src/main/cpp` for `build-har.sh`, and the `libnitroharmony` type
 # declarations are generated for ohpm, so both retain their generated formatting.
-apps/harmony-demo/harmony/nitroharmony/src/main/cpp/
+**/harmony/nitroharmony/src/main/cpp/
 **/src/main/cpp/types/libnitroharmony/
 # `nitroharmony/oh-package.json5` is copied verbatim from nitrogen's generated
 # `.har` manifest by `build-har.sh`, so it retains the generated formatting.
 **/nitroharmony/oh-package.json5
-tests/standalone/nitro-test/cpp/vendor/
-tests/standalone/hermes/hermes/
+# Vendored `json.hpp` in the standalone C++ test (also covered by `**/vendor/`).
+**/nitro-test/cpp/vendor/
+# The `facebook/hermes` submodule.
+**/hermes/hermes/
 
 # Build output, installed dependencies, and dependency lockfiles.
 **/node_modules/
