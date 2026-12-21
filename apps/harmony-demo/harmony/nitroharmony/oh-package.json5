@@ -1,12 +1,12 @@
 {
-  modelVersion: '5.0.0',
-  name: 'nitroharmony',
-  version: '0.0.1',
-  description: 'The HarmonyOS (OpenHarmony) bindings that Nitrogen generated.',
-  main: 'index.ets',
-  author: '',
-  license: 'MIT',
-  devDependencies: {
-    'libnitroharmony.so': 'file:./src/main/cpp/types/libnitroharmony',
-  },
+  "modelVersion": "5.0.0",
+  "name": "nitroharmony",
+  "version": "0.0.1",
+  "description": "The HarmonyOS (OpenHarmony) bindings that Nitrogen generated.",
+  "main": "index.ets",
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "libnitroharmony.so": "file:./src/main/cpp/types/libnitroharmony"
+  }
 }

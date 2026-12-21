@@ -45,6 +45,28 @@ if [[ ! -d "$GENERATED_DIR/harmony/ets" ]]; then
   exit 1
 fi
 
+# The module configuration is committed and maintained by hand. It is the single
+# source of truth for the build: validate it instead of rewriting it, so running a
+# build never leaves tracked files with different contents.
+CONFIG_FILES=(
+  "build-profile.json5"
+  "hvigorfile.ts"
+  "hvigor/hvigor-config.json5"
+  "src/main/module.json5"
+)
+for CONFIG_FILE in "${CONFIG_FILES[@]}"; do
+  if [[ ! -f "$HAR_MODULE_DIR/$CONFIG_FILE" ]]; then
+    echo "❌ Missing $HAR_MODULE_DIR/$CONFIG_FILE - restore it with 'git restore apps/harmony-demo/harmony/nitroharmony/$CONFIG_FILE'." >&2
+    exit 1
+  fi
+done
+
+MODULE_NAME_IN_CONFIG="$(sed -nE "s/^[[:space:]]*\"?name\"?[[:space:]]*:[[:space:]]*['\"]?([^'\",[:space:]]+).*/\1/p" "$HAR_MODULE_DIR/src/main/module.json5" | head -n 1)"
+if [[ "$MODULE_NAME_IN_CONFIG" != "$MODULE_NAME" ]]; then
+  echo "❌ src/main/module.json5 declares module name '$MODULE_NAME_IN_CONFIG', expected '$MODULE_NAME' - update module.json5 or MODULE_NAME in build-har.sh." >&2
+  exit 1
+fi
+
 echo "📦 Assembling the .har module in $HAR_MODULE_DIR..."
 
 # Remove a temporary path that only exists while the `.har` is being built, but never
@@ -207,66 +229,6 @@ if [[ ! -f "$GENERATED_DIR/harmony/oh-package.json5" ]]; then
   exit 1
 fi
 cp "$GENERATED_DIR/harmony/oh-package.json5" "$HAR_MODULE_DIR/oh-package.json5"
-
-cat > "$HAR_MODULE_DIR/build-profile.json5" <<EOF
-{
-  "apiType": "stageMode",
-  "buildOption": {
-    "externalNativeOptions": {
-      "path": "./src/main/cpp/CMakeLists.txt",
-      "arguments": "",
-      "cppFlags": "-fstack-protector-strong -fPIC -ftrapv -D_FORTIFY_SOURCE=2 -O2 -frtti -fexceptions",
-      "abiFilters": [
-        "arm64-v8a"
-      ]
-    }
-  },
-  "targets": [
-    {
-      "name": "default",
-      "runtimeOS": "HarmonyOS"
-    }
-  ]
-}
-EOF
-
-cat > "$HAR_MODULE_DIR/hvigorfile.ts" <<'EOF'
-import { harTasks } from '@ohos/hvigor-ohos-plugin'
-
-export default {
-  system: harTasks,
-  plugins: []
-}
-EOF
-
-cat > "$HAR_MODULE_DIR/hvigor/hvigor-config.json5" <<'EOF'
-{
-  "modelVersion": "5.0.0",
-  "dependencies": {},
-  "execution": {},
-  "logging": {
-    "level": "info"
-  },
-  "debugging": {
-    "stacktrace": false
-  },
-  "nodeOptions": {}
-}
-EOF
-
-cat > "$HAR_MODULE_DIR/src/main/module.json5" <<EOF
-{
-  "module": {
-    "name": "$MODULE_NAME",
-    "type": "har",
-    "deviceTypes": [
-      "default",
-      "tablet",
-      "2in1"
-    ]
-  }
-}
-EOF
 
 echo "🔨 Building the .har package..."
 if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

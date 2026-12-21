@@ -5,6 +5,9 @@
 # declarations are generated for ohpm, so both retain their generated formatting.
 apps/harmony-demo/harmony/nitroharmony/src/main/cpp/
 **/src/main/cpp/types/libnitroharmony/
+# `nitroharmony/oh-package.json5` is copied verbatim from nitrogen's generated
+# `.har` manifest by `build-har.sh`, so it retains the generated formatting.
+**/nitroharmony/oh-package.json5
 tests/standalone/nitro-test/cpp/vendor/
 tests/standalone/hermes/hermes/
 
