@@ -18,6 +18,7 @@ file(GLOB NITRO_CORE_SOURCES CONFIGURE_DEPENDS "${NITRO_CORE}/cpp/src/*.cpp")
 # The name has to match the `implementationClassName` in `nitro.json`.
 add_library(nitroharmony SHARED
   "./HybridGreeting.cpp"
+  "./ThreadUtils.cpp"
   ${NITRO_CORE_SOURCES}
   "${JSI_DIR}/jsi/jsi.cpp"
 )

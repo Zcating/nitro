@@ -158,6 +158,10 @@ A HarmonyOS signing profile is bound to exactly one bundle name, so if your prof
 `harmony/AppScope/app.json5` you have to build with `NITRO_HARMONY_BUNDLE_NAME=<your bundle name>` (the script temporarily patches the file
 and restores it afterwards).
 
+`harmony/build-profile.json5` and `harmony/AppScope/app.json5` are kept as strict JSON (quoted keys, double quotes, no trailing commas)
+because the demo scripts read and patch them as strict JSON (`JSON.parse` and `sed`), so both are excluded from Prettier in
+`config/format-ignore`. Do not reformat them to JSON5 syntax.
+
 > **Interrupted builds**: a build that is killed hard (`SIGKILL`, power loss) never runs its `EXIT` trap. `build-hap.sh` can leave
 > `AppScope/app.json5.bak` or `build-profile.json5.bak` behind - the next run restores both before reading the bundle name and before
 > merging the signing material, and the backup always holds the committed file, so the repository copy never keeps a local path.

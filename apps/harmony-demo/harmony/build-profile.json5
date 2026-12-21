@@ -1,64 +1,68 @@
 {
-  app: {
-    products: [
+  "app": {
+    "products": [
       {
-        name: 'default',
-        signingConfig: 'default',
-        targetSdkVersion: '26.0.0',
-        compatibleSdkVersion: '26.0.0',
-        runtimeOS: 'HarmonyOS',
-        buildOption: {
-          strictMode: {
-            caseSensitiveCheck: true,
-            useNormalizedOHMUrl: true,
-          },
-        },
-      },
+        "name": "default",
+        "signingConfig": "default",
+        "targetSdkVersion": "26.0.0",
+        "compatibleSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
     ],
-    buildModeSet: [
+    "buildModeSet": [
       {
-        name: 'debug',
+        "name": "debug"
       },
       {
-        name: 'release',
-      },
+        "name": "release"
+      }
     ],
-    signingConfigs: [
+    "signingConfigs": [
       {
-        name: 'default',
-        type: 'HarmonyOS',
-        material: {
-          certpath: '<your signing certificate (*.cer)>',
-          keyAlias: '<your key alias>',
-          keyPassword: '<your key password>',
-          profile: '<your signing profile (*.p7b)>',
-          signAlg: 'SHA256withECDSA',
-          storeFile: '<your keystore (*.p12)>',
-          storePassword: '<your keystore password>',
-        },
-      },
-    ],
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "<your signing certificate (*.cer)>",
+          "keyAlias": "<your key alias>",
+          "keyPassword": "<your key password>",
+          "profile": "<your signing profile (*.p7b)>",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "<your keystore (*.p12)>",
+          "storePassword": "<your keystore password>"
+        }
+      }
+    ]
   },
-  modules: [
+  "modules": [
     {
-      name: 'nitroharmony',
-      srcPath: './nitroharmony',
-      targets: [
+      "name": "nitroharmony",
+      "srcPath": "./nitroharmony",
+      "targets": [
         {
-          name: 'default',
-          applyToProducts: ['default'],
-        },
-      ],
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
     },
     {
-      name: 'entry',
-      srcPath: './entry',
-      targets: [
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
         {
-          name: 'default',
-          applyToProducts: ['default'],
-        },
-      ],
-    },
-  ],
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
 }

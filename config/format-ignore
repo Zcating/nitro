@@ -1,3 +1,11 @@
+# The HarmonyOS demo build scripts read some demo config files as strict JSON:
+# `build-hap.sh` parses `build-profile.json5` with `JSON.parse`, and
+# `build-hap.sh` and `run-on-device.sh` read and patch the `bundleName` in
+# `AppScope/app.json5` with `sed`. Both files must therefore keep quoted keys,
+# double quotes and no trailing commas, and are excluded from Prettier.
+# Prettier resolves paths in this file relative to `config/`.
+../apps/harmony-demo/harmony/build-profile.json5
+../apps/harmony-demo/harmony/AppScope/app.json5
 # Generated bindings and third-party sources retain their upstream formatting.
 **/nitrogen/generated/
 # The HarmonyOS `.har` module keeps a copy of nitrogen's generated C++ sources in
