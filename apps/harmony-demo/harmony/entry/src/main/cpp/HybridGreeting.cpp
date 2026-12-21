@@ -15,13 +15,8 @@
 namespace margelo::nitro::harmonydemo::harmony {
 
 std::string HybridGreeting::greet(const std::string& name) {
-  OH_LOG_Print(LOG_APP,
-               LOG_WARN,
-               LOG_DOMAIN,
-               LOG_TAG,
-               "NITRO_HARMONY_CALL_MARKER greet(\"%{public}s\") called on native tid=%{public}d",
-               name.c_str(),
-               gettid());
+  OH_LOG_Print(LOG_APP, LOG_WARN, LOG_DOMAIN, LOG_TAG, "NITRO_HARMONY_CALL_MARKER greet(\"%{public}s\") called on native tid=%{public}d",
+               name.c_str(), gettid());
 
   // Push the `greeting` callback from a background thread.
   // This makes sure that the thread-safe function that forwards the callback
@@ -32,11 +27,7 @@ std::string HybridGreeting::greet(const std::string& name) {
   auto self = std::dynamic_pointer_cast<HybridGreeting>(shared_from_this());
   std::thread([self, name]() {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    OH_LOG_Print(LOG_APP,
-                 LOG_WARN,
-                 LOG_DOMAIN,
-                 LOG_TAG,
-                 "NITRO_HARMONY_EVENT_MARKER pushing greeting event from native tid=%{public}d",
+    OH_LOG_Print(LOG_APP, LOG_WARN, LOG_DOMAIN, LOG_TAG, "NITRO_HARMONY_EVENT_MARKER pushing greeting event from native tid=%{public}d",
                  gettid());
     self->_listener.callAndForget("Hello from C++, " + name + "!");
   }).detach();

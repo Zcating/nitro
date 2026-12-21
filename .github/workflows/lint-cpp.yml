@@ -35,6 +35,8 @@ on:
       - '!**/vendor/**'
       - '!tests/standalone/hermes/hermes/**'
       - '!**/nitrogen/generated/**'
+      - '!apps/harmony-demo/harmony/nitroharmony/src/main/cpp/**'
+      - '!**/src/main/cpp/types/libnitroharmony/**'
 
 permissions:
   contents: read

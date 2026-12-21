@@ -1,12 +1,12 @@
 {
-  "modelVersion": "5.0.0",
-  "name": "entry",
-  "version": "1.0.0",
-  "description": "The entry module of the Nitro HarmonyOS demo app.",
-  "main": "",
-  "author": "",
-  "license": "MIT",
-  "dependencies": {
-    "libnitroharmony.so": "file:./src/main/cpp/types/libnitroharmony"
-  }
+  modelVersion: '5.0.0',
+  name: 'entry',
+  version: '1.0.0',
+  description: 'The entry module of the Nitro HarmonyOS demo app.',
+  main: '',
+  author: '',
+  license: 'MIT',
+  dependencies: {
+    'libnitroharmony.so': 'file:./src/main/cpp/types/libnitroharmony',
+  },
 }

@@ -52,6 +52,9 @@ on:
       - '!**/.spm-injected.json'
       - '!tests/standalone/hermes/hermes/**'
       - '!**/nitrogen/generated/**'
+      - '!apps/harmony-demo/harmony/nitroharmony/src/main/cpp/**'
+      - '!**/src/main/cpp/types/libnitroharmony/**'
+      - '!**/oh-package-lock.json5'
 
 permissions:
   contents: read
