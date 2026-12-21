@@ -114,6 +114,7 @@ if git -C "$DEMO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   # them - remove them explicitly after the tracked-file check.
   remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.hpp" || exit 1
   remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.cpp" || exit 1
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/ThreadUtils.cpp" || exit 1
   remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt" || exit 1
   remove_untracked_dir "$HAR_MODULE_DIR/libs" || exit 1
 fi
@@ -125,14 +126,16 @@ cp "$GENERATED_DIR"/harmony/ets/*.ets "$HAR_MODULE_DIR/src/main/ets/"
 # The C++ specs, the Node-API glue and the runtime
 cp "$GENERATED_DIR"/harmony/c++/* "$HAR_MODULE_DIR/src/main/cpp/"
 
-# The C++ implementation of the HybridObjects. It lives in the demo app
-# (`harmony/entry/src/main/cpp`), but it is the implementation of the *module* -
-# without it the .har would only contain the generated glue and would not have a
-# native library that a consuming app can actually call. It is copied in for the
-# duration of the build and removed again below, so it does not get duplicated in
-# the repository.
+# The C++ implementation of the HybridObjects, and the HarmonyOS-specific
+# nitro-core pieces (`ThreadUtils`), live in the demo app
+# (`harmony/entry/src/main/cpp`), but they are part of the *module* - without
+# them the .har would only contain the generated glue and would not have a
+# native library that a consuming app can actually call. They are copied in for
+# the duration of the build and removed again below, so they do not get
+# duplicated in the repository.
 cp "$DEMO_DIR"/harmony/entry/src/main/cpp/HybridGreeting.hpp "$HAR_MODULE_DIR/src/main/cpp/"
 cp "$DEMO_DIR"/harmony/entry/src/main/cpp/HybridGreeting.cpp "$HAR_MODULE_DIR/src/main/cpp/"
+cp "$DEMO_DIR"/harmony/entry/src/main/cpp/ThreadUtils.cpp "$HAR_MODULE_DIR/src/main/cpp/"
 
 # The CMake project of the .har module. It compiles the C++ sources that were
 # copied into this module (the generated specs/glue/runtime and the HybridObject
@@ -159,6 +162,7 @@ file(GLOB NITROHARMONY_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreetingSpecClass.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreetingSpecNAPI.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/HybridGreeting.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/ThreadUtils.cpp"
 )
 
 add_library(nitroharmony SHARED ${NITROHARMONY_SOURCES} ${NITRO_CORE_SOURCES} "${JSI_DIR}/jsi/jsi.cpp")
@@ -182,6 +186,7 @@ EOF
 cleanup_har_module_sources() {
   remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.hpp" || true
   remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/HybridGreeting.cpp" || true
+  remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/ThreadUtils.cpp" || true
   remove_untracked_file "$HAR_MODULE_DIR/src/main/cpp/CMakeLists.txt" || true
   remove_untracked_dir "$HAR_MODULE_DIR/libs" || true
 }

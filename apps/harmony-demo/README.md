@@ -13,15 +13,15 @@ The HybridObject is implemented in **C++** and exposed to **ArkTS** through **No
 
 ## Layout
 
-| Path                          | What it is                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------- |
-| `src/specs/Greeting.nitro.ts` | The Nitro V1 class spec (the only source of truth)                              |
-| `nitro.json`                  | Nitrogen config - enables `harmony` via `harmonyModuleName`                     |
-| `package.json`                | Maps `#nitro/*` to the generated JavaScript runtime modules                     |
-| `nitrogen/generated/harmony/` | The code nitrogen generated for the `harmony` platform                          |
-| `harmony/`                    | The DevEco Studio project (an `entry` app module + a `nitroharmony` har module) |
-| `harmony/entry/src/main/cpp/` | The C++ implementation of the `Greeting` HybridObject                           |
-| `scripts/`                    | Helper scripts (see below)                                                      |
+| Path                          | What it is                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------- |
+| `src/specs/Greeting.nitro.ts` | The Nitro V1 class spec (the only source of truth)                                    |
+| `nitro.json`                  | Nitrogen config - enables `harmony` via `harmonyModuleName`                           |
+| `package.json`                | Maps `#nitro/*` to the generated JavaScript runtime modules                           |
+| `nitrogen/generated/harmony/` | The code nitrogen generated for the `harmony` platform                                |
+| `harmony/`                    | The DevEco Studio project (an `entry` app module + a `nitroharmony` har module)       |
+| `harmony/entry/src/main/cpp/` | The C++ implementation of the `Greeting` HybridObject and the HarmonyOS `ThreadUtils` |
+| `scripts/`                    | Helper scripts (see below)                                                            |
 
 ## Reproducible build
 
@@ -161,10 +161,10 @@ and restores it afterwards).
 > **Interrupted builds**: a build that is killed hard (`SIGKILL`, power loss) never runs its `EXIT` trap. `build-hap.sh` can leave
 > `AppScope/app.json5.bak` or `build-profile.json5.bak` behind - the next run restores both before reading the bundle name and before
 > merging the signing material, and the backup always holds the committed file, so the repository copy never keeps a local path.
-> `build-har.sh` can leave its temporary `HybridGreeting.{hpp,cpp}` / `CMakeLists.txt` copies in `harmony/nitroharmony/src/main/cpp/` and
-> hvigor's staged `libs/` in `harmony/nitroharmony/`; the next run removes only untracked leftovers before assembling the module, and
-> refuses to build if a tracked file went missing. All of these paths are git-ignored, so `git status` stays clean. To clean up by hand,
-> remove `apps/harmony-demo/harmony/nitroharmony/libs` and delete the files listed by
+> `build-har.sh` can leave its temporary `HybridGreeting.{hpp,cpp}` / `ThreadUtils.cpp` / `CMakeLists.txt` copies in
+> `harmony/nitroharmony/src/main/cpp/` and hvigor's staged `libs/` in `harmony/nitroharmony/`; the next run removes only untracked leftovers
+> before assembling the module, and refuses to build if a tracked file went missing. All of these paths are git-ignored, so `git status`
+> stays clean. To clean up by hand, remove `apps/harmony-demo/harmony/nitroharmony/libs` and delete the files listed by
 > `git ls-files --others --ignored --exclude-standard -- apps/harmony-demo/harmony/nitroharmony/src`.
 
 ### 5. Run it on a device
@@ -288,6 +288,10 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!    <- ArkTS si
    in a Node-API thread-safe function. Keep the HybridObject alive while the callback is pending (the demo casts `shared_from_this()` to
    `HybridGreeting`).
 
+   nitro-core only ships `ThreadUtils` for Apple and Android, but its cross-platform C++ sources (`Dispatcher.cpp`, `ThreadPool.cpp`) call
+   it. A HarmonyOS host that compiles those sources has to provide the four `margelo::nitro::ThreadUtils` static methods; the demo's
+   implementation is `harmony/entry/src/main/cpp/ThreadUtils.cpp` (compile it next to the HybridObject implementation).
+
 4. Package the generated ArkTS classes and native library into a `.har` if you want to consume them from other apps via `ohpm`:
 
    ```sh
@@ -312,8 +316,11 @@ NITRO_HARMONY_EVENT_MARKER received event: Hello from C++, Nitro!    <- ArkTS si
    import { HybridGreeting } from 'nitroharmony'
    ```
 
-   The demo's `.har` build was verified with `hvigor assembleHar` (C++ and ArkTS compile, and `libnitroharmony.so` is packed into the
-   `.har`). To verify installation and runtime behavior on a device, run `scripts/run-on-device.sh` with a connected HarmonyOS NEXT device.
+   The demo's `.har` builds with `hvigor assembleHar` (C++ and ArkTS compile, `libnitroharmony.so` links, and it is packed into the `.har`).
+   `build-har.sh` copies `ThreadUtils.cpp` into the `.har` module as well, so the generated nitro-core sources resolve the `ThreadUtils`
+   symbols. The HarmonyOS `ThreadUtils` implementation is deliberately host-side: `ThreadUtils` has no `napi_env`, so a consumer that needs
+   to dispatch work back to the ArkTS thread must provide its own implementation. To verify installation and runtime behavior on a device,
+   run `scripts/run-on-device.sh` with a connected HarmonyOS NEXT device.
 
 ## Known limitations
 
@@ -327,6 +334,10 @@ and ArkTS wrappers for C++ HybridObjects. It does not support every Nitro featur
 - A struct property whose type is another `HybridObject` is not supported by the generated HarmonyOS type header yet.
 - The generated code requires C++20 and nitro-core native headers. A Node-API-only host has to link nitro-core and a JSI library for the
   generated JSI metadata, even when ArkTS calls the module through Node-API only.
+- nitro-core's `ThreadUtils` is not implemented for HarmonyOS upstream, so a HarmonyOS host has to provide it
+  (`harmony/entry/src/main/cpp/ThreadUtils.cpp` in the demo). The demo implementation uses pthread for thread names, compares the caller
+  with the thread that loaded the native library for `isUIThread()` (assumed to be the ArkTS thread, not verified on a device), and its
+  `createUIThreadDispatcher()` runs tasks inline on the caller's thread instead of posting them to the ArkTS thread.
 - The demo pushes the `greeting` event from a detached background thread that captures a `shared_ptr` to the HybridObject - a real
   implementation has to make sure the object outlives the event.
 - There is no `PackageProvider` integration point in nitro-ui; each generated module registers itself through `napi_module_register` and is
