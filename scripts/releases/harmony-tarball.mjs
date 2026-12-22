@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { git, packPackage, readJSON, run } from './lib.mjs'
+import { git, packPackage, readJSON, run, verifyFiles, writeJSON } from './lib.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const repository = 'Zcating/nitro'
 const packageNames = ['nitro-core', 'nitrogen']
+
+function releaseAssetUrl(version, name) {
+  return `https://github.com/${repository}/releases/download/harmony-v${version}/${name}-${version}.tgz`
+}
 
 const requiredEntries = {
   'nitro-core': [
@@ -85,6 +89,52 @@ function verifyTarball(tarball, version) {
   }
   if (manifest.scripts?.postinstall) {
     throw new Error(`${tarball.filename} must not define a postinstall script`)
+  }
+  if (tarball.name === 'nitro-core' && Object.keys(manifest.dependencies ?? {}).length > 0) {
+    throw new Error(`${tarball.filename} must not declare dependencies`)
+  }
+  if (tarball.name === 'nitrogen') {
+    const expected = releaseAssetUrl(version, 'nitro-core')
+    if (manifest.dependencies?.['nitro-core'] !== expected) {
+      throw new Error(`${tarball.filename} must depend on ${expected}, found ${manifest.dependencies?.['nitro-core']}`)
+    }
+  }
+}
+
+function packNitrogen(version, destination) {
+  const packageDir = path.join(root, 'packages/nitrogen')
+  // nitrogen's prepack builds nitro-core and nitrogen. Build first, then stage the
+  // package so its dependency can point at this release's nitro-core asset without
+  // modifying the repository manifest or packing before the build output exists.
+  run('bun', ['--filter', '@nitro/scripts', 'build:core'], { cwd: root })
+  const staging = mkdtempSync(path.join(tmpdir(), 'nitro-nitrogen-pack-'))
+  try {
+    const staged = path.join(staging, 'nitrogen')
+    cpSync(packageDir, staged, {
+      recursive: true,
+      filter: (source) => {
+        const relative = path.relative(packageDir, source)
+        return relative !== 'tsconfig.tsbuildinfo' && !relative.split(path.sep).includes('node_modules')
+      },
+    })
+    const manifestFile = path.join(staged, 'package.json')
+    const manifest = readJSON(manifestFile)
+    if (manifest.dependencies?.['nitro-core'] !== version) {
+      throw new Error(`nitrogen must depend on nitro-core ${version} before rewriting the release dependency`)
+    }
+    manifest.dependencies['nitro-core'] = releaseAssetUrl(version, 'nitro-core')
+    writeJSON(manifestFile, manifest)
+    mkdirSync(destination, { recursive: true })
+    const output = run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', destination], {
+      cwd: staged,
+      capture: true,
+    })
+    const [pkg] = JSON.parse(output)
+    const packed = { name: pkg.name, version: pkg.version, filename: pkg.filename, integrity: pkg.integrity }
+    verifyFiles({ packages: [packed] }, destination)
+    return packed
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
   }
 }
 
@@ -162,7 +212,7 @@ for (const directory of ['packages/nitro-core/js/lib', 'packages/nitrogen/lib'])
 const destination = out ?? mkdtempSync(path.join(tmpdir(), 'nitro-harmony-release-'))
 mkdirSync(destination, { recursive: true })
 const tarballs = packageNames.map((name) => {
-  const packed = packPackage(path.join(root, 'packages', name), destination)
+  const packed = name === 'nitrogen' ? packNitrogen(version, destination) : packPackage(path.join(root, 'packages', name), destination)
   if (packed.version !== version) throw new Error(`${packed.name} packed at ${packed.version}, expected ${version}`)
   return { ...packed, file: path.join(destination, packed.filename) }
 })
