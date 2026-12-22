@@ -153,6 +153,25 @@ Nitro will load this library at runtime using `System.loadLibrary`.
   </div>
 </div>
 
+## `harmony`
+
+Settings for HarmonyOS (OpenHarmony). Adding this section enables Nitrogen's nitro-core JSI bindings and Node-API glue for every
+HybridObject in the package. See the [HarmonyOS guide](../guides/harmony) for the generated files, C++ implementation rules, `.har`
+packaging metadata, and differences from Apple and Android.
+
+```json
+{
+  "harmony": {
+    "harmonyModuleName": "NitroMath"
+  }
+}
+```
+
+### `harmonyModuleName`
+
+The name of the generated HarmonyOS native module. It is used as the CMake target name, the Node-API module name, and the library ArkTS
+imports (`lib<harmonyModuleName>.so`). The C++ namespace comes from `cxxNamespace` and adds a `harmony` sub-namespace.
+
 ## `ignorePaths`
 
 Configures the TypeScript parser to ignore specific given paths when looking for `*.nitro.ts` specs.

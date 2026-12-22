@@ -373,6 +373,9 @@ export function createType(
           `HybridObject "${typename}" is not implemented on ${platform} and cannot be referenced from a C++ API on that platform.`
         )
       }
+      // HarmonyOS bindings are implemented in C++ for every HybridObject, so
+      // references never need a cross-language adapter.
+      if (platform === 'harmony') return reference
       if (!ForeignHybridObjectType.isRequiredFor(reference)) return reference
       const ancestor = foreignAncestors.find(
         (candidate) =>

@@ -146,7 +146,7 @@ export function getHybridObjectNitroModuleConfig(type: Type): NitroConfig | unde
   if (directory == null) return undefined
 
   const config = readUserConfig(path.join(directory, 'nitro.json'))
-  return new NitroConfig(config)
+  return new NitroConfig(config, directory)
 }
 
 /** Returns the directory of the nitro.json that configures the given file. */

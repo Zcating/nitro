@@ -2,12 +2,12 @@ import type { ClassDeclaration, Type } from 'ts-morph'
 import { Node } from 'ts-morph'
 import { z } from 'zod'
 import { getDirectBaseTypes, getHybridObjectNitroModuleConfig } from './utils.js'
-import { getHybridObjectDecoratorOptions, type DecoratorOptions } from './getHybridObjectDecoratorOptions.js'
+import { getHybridObjectDecoratorOptions, type DecoratorOptions, type LiteralOptions } from './getHybridObjectDecoratorOptions.js'
 import { getHybridClassManifestOptions } from './hybridClassManifest.js'
 import { NitroConfig } from './config/NitroConfig.js'
 import type { SourceImport } from './syntax/SourceFile.js'
 
-const platformSchema = z.enum(['apple', 'android'])
+const platformSchema = z.enum(['apple', 'android', 'harmony'])
 export type Platform = z.infer<typeof platformSchema>
 export type Language = 'c++' | 'swift' | 'kotlin'
 
@@ -162,6 +162,10 @@ const platformOptionsSchemas = {
     path: ['language'],
     message: 'Android supports only Kotlin and C++ implementations.',
   }),
+  harmony: platformOptionsSchema.refine((options) => options.language === 'c++', {
+    path: ['language'],
+    message: 'HarmonyOS supports only C++ implementations.',
+  }),
 }
 
 /** Resolve native implementations within the project owning the spec. */
@@ -238,13 +242,64 @@ export function getHybridObjectLiteralOptions(declaration: ClassDeclaration): De
   if (declaration.getTypeParameters().length > 0) {
     throw new Error(`${name}: Generic HybridObject specs are not supported.`)
   }
-  const decoratorOptions = getHybridObjectDecoratorOptions(declaration, name)
-  if (decoratorOptions != null) return decoratorOptions
-  // tsc removes the decorators when it emits a spec as .nitro.d.ts.
-  if (declaration.getSourceFile().getBaseName().endsWith('.nitro.d.ts')) {
-    return getHybridClassManifestOptions(declaration, name)
+  const fileName = declaration.getSourceFile().getBaseName()
+  let decoratorOptions = getHybridObjectDecoratorOptions(declaration, name)
+  if (decoratorOptions == null) {
+    if (fileName.endsWith('.nitro.d.ts')) {
+      // tsc removes the decorators when it emits a spec as .nitro.d.ts.
+      decoratorOptions = getHybridClassManifestOptions(declaration, name)
+    } else if (!hasHarmonyConfig(declaration)) {
+      throw new Error(`${name}: Declare \`@Apple(...)\` or \`@Android(...)\` on this class in its \`.nitro.ts\` spec.`)
+    } else {
+      decoratorOptions = {}
+    }
   }
-  throw new Error(`${name}: Declare \`@Apple(...)\` or \`@Android(...)\` on this class in its \`.nitro.ts\` spec.`)
+  const withHarmony = addHarmonyPlatformOptions(declaration, name, decoratorOptions)
+  if (Object.keys(withHarmony).length === 0) {
+    throw new Error(`${name}: Declare \`@Apple(...)\` or \`@Android(...)\` on this class in its \`.nitro.ts\` spec.`)
+  }
+  return withHarmony
+}
+
+/** Whether the package containing this spec enables the config-driven HarmonyOS target. */
+function hasHarmonyConfig(declaration: ClassDeclaration): boolean {
+  const config = getHybridObjectNitroModuleConfig(declaration.getType()) ?? NitroConfig.current
+  return config.hasHarmonyConfig()
+}
+
+/**
+ * A package with `harmony.harmonyModuleName` generates HarmonyOS bindings for every
+ * HybridObject in it, without requiring an extra decorator in each spec. C++ is the
+ * only language on HarmonyOS and the default implementation class is `Hybrid<Name>`.
+ */
+function addHarmonyPlatformOptions(declaration: ClassDeclaration, name: string, literalOptions: DecoratorOptions): DecoratorOptions {
+  if (literalOptions.harmony != null) return literalOptions
+  if (!hasHarmonyConfig(declaration)) return literalOptions
+  const platformOptions = Object.values(literalOptions)
+  const isConfiguredOnAnotherPlatform = platformOptions.length > 0
+  const allowMultipleImplementations = platformOptions.some((options) => options.allowMultipleImplementations === true)
+  const allowInheritance = platformOptions.some((options) => options.allowInheritance === true)
+  const hasConcreteImplementation = !isConfiguredOnAnotherPlatform || platformOptions.some((options) => options.implementation != null)
+
+  const harmony: LiteralOptions = {
+    language: 'c++',
+  }
+  if (allowMultipleImplementations) {
+    harmony.allowMultipleImplementations = true
+  } else if (hasConcreteImplementation) {
+    harmony.implementation = {
+      className: `Hybrid${name}`,
+      namespace: ['harmony'],
+      include: `"Hybrid${name}.hpp"`,
+    }
+  }
+  if (allowInheritance) {
+    harmony.allowInheritance = true
+  }
+  return {
+    ...literalOptions,
+    harmony: harmony,
+  }
 }
 
 interface ParseHybridObjectPlatformsOptions {

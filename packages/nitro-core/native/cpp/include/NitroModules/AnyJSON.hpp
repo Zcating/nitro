@@ -8,6 +8,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
 namespace margelo::nitro {
 
@@ -20,6 +21,9 @@ namespace margelo::nitro {
  */
 struct AnyJSON {
   std::string stringRepresentation;
+
+  AnyJSON() = default;
+  AnyJSON(std::string value) : stringRepresentation(std::move(value)) {}
 
   /**
    * Compares the JSON text byte by byte. Values that only differ in

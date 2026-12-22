@@ -1,0 +1,16 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "environment": "bare",
+  "cxxNamespace": ["harmonydemo"],
+  "apple": {
+    "moduleName": "HarmonyDemo"
+  },
+  "android": {
+    "namespace": ["harmonydemo"],
+    "cxxLibName": "HarmonyDemo"
+  },
+  "harmony": {
+    "harmonyModuleName": "nitroharmony"
+  },
+  "ignorePaths": ["**/node_modules"]
+}

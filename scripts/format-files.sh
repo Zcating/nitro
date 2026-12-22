@@ -10,6 +10,8 @@ while IFS= read -r -d '' file; do
 done < <(
   git ls-files --cached --others --exclude-standard --deduplicate -z -- "$@" \
     ':(exclude,glob)**/nitrogen/generated/**' \
+    ':(exclude,glob)apps/harmony-demo/harmony/nitroharmony/src/main/cpp/**' \
+    ':(exclude,glob)**/src/main/cpp/types/libnitroharmony/**' \
     ':(exclude,glob)**/node_modules/**' \
     ':(exclude,glob)**/.build/**' \
     ':(exclude,glob)**/.harness/**' \
