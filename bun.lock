@@ -55,15 +55,15 @@
     },
     "packages/nitro-core": {
       "name": "nitro-core",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
     },
     "packages/nitrogen": {
       "name": "nitrogen",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
       "bin": "./bin/nitrogen.js",
       "dependencies": {
         "chalk": "^5.3.0",
-        "nitro-core": "1.0.0-alpha.0",
+        "nitro-core": "1.0.0-alpha.1",
         "ts-morph": "^28.0.0",
         "yargs": "^18.1.0",
         "zod": "^4.4.3",
@@ -75,9 +75,9 @@
     },
     "packages/react-native-nitro-modules": {
       "name": "react-native-nitro-modules",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
       "dependencies": {
-        "nitro-core": "1.0.0-alpha.0",
+        "nitro-core": "1.0.0-alpha.1",
       },
       "devDependencies": {
         "@types/react": "^19.3.0",
@@ -96,11 +96,11 @@
     },
     "tests/react-native/apps/benchmark": {
       "name": "react-native-nitro-benchmark",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
       "dependencies": {
         "react": "19.3.0",
         "react-native": "0.88.0",
-        "react-native-nitro-modules": "1.0.0-alpha.0",
+        "react-native-nitro-modules": "1.0.0-alpha.1",
         "react-native-nitro-test": "workspace:*",
       },
       "devDependencies": {
@@ -118,12 +118,12 @@
     },
     "tests/react-native/apps/example": {
       "name": "react-native-nitro-example",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
       "dependencies": {
-        "nitro-core": "1.0.0-alpha.0",
+        "nitro-core": "1.0.0-alpha.1",
         "react": "19.3.0",
         "react-native": "0.88.0",
-        "react-native-nitro-modules": "1.0.0-alpha.0",
+        "react-native-nitro-modules": "1.0.0-alpha.1",
         "react-native-nitro-test": "workspace:*",
         "react-native-nitro-test-external": "workspace:*",
         "react-native-safe-area-context": "^5.10.1",
@@ -144,20 +144,20 @@
         "@react-native/typescript-config": "0.88.0",
         "@types/upng-js": "2.1.5",
         "babel-plugin-module-resolver": "^5.0.3",
-        "nitrogen": "1.0.0-alpha.0",
+        "nitrogen": "1.0.0-alpha.1",
         "react-native-harness": "1.7.0",
         "upng-js": "2.1.0",
       },
     },
     "tests/react-native/packages/react-native-nitro-test": {
       "name": "react-native-nitro-test",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "nitrogen": "1.0.0-alpha.0",
+        "nitrogen": "1.0.0-alpha.1",
         "react": "19.3.0",
         "react-native": "0.88.0",
-        "react-native-nitro-modules": "1.0.0-alpha.0",
+        "react-native-nitro-modules": "1.0.0-alpha.1",
       },
       "peerDependencies": {
         "react": "*",
@@ -170,13 +170,13 @@
     },
     "tests/react-native/packages/react-native-nitro-test-external": {
       "name": "react-native-nitro-test-external",
-      "version": "1.0.0-alpha.0",
+      "version": "1.0.0-alpha.1",
       "devDependencies": {
         "@types/react": "^19.3.0",
-        "nitrogen": "1.0.0-alpha.0",
+        "nitrogen": "1.0.0-alpha.1",
         "react": "19.3.0",
         "react-native": "0.88.0",
-        "react-native-nitro-modules": "1.0.0-alpha.0",
+        "react-native-nitro-modules": "1.0.0-alpha.1",
       },
       "peerDependencies": {
         "react": "*",
